@@ -135,10 +135,14 @@ class ThemeAndContentTest extends TestCase
         $this->assertSame('games', \App\Services\Theme\BarIcons::topic('live_games'), 'unknown types fall back to words in their name');
         $this->assertSame('more', \App\Services\Theme\BarIcons::topic('legal_stuff'));
         foreach (\App\Services\Theme\BarIcons::GLYPHS as $topic => $shapes) {
-            $this->assertCount(3, array_unique($shapes), $topic);
+            $this->assertCount(5, array_unique($shapes), $topic);
         }
-        $shapes = collect(range(1, 30))->map(fn ($site) => \App\Services\Theme\BarIcons::svg('games', (string) $site))->unique();
-        $this->assertCount(3, $shapes, 'sites draw different shapes');
+        $this->assertCount(50, array_unique(array_map('serialize', \App\Services\Theme\BarIcons::sets())), '50 icon sets');
+        $shapes = collect(range(1, 200))->map(fn ($site) => \App\Services\Theme\BarIcons::svg('games', (string) $site))->unique();
+        $this->assertGreaterThan(80, $shapes->count(), 'sites draw different icons');
+        $menus = collect(range(1, 400))->map(fn ($site) => \App\Services\Theme\MenuIcons::pick((string) $site)['key'])->unique();
+        $this->assertCount(50, \App\Services\Theme\MenuIcons::all());
+        $this->assertGreaterThan(45, $menus->count(), 'menu buttons differ between sites');
         $this->assertSame(\App\Services\Theme\BarIcons::svg('games', '7#1'), \App\Services\Theme\BarIcons::svg('games', '7#1'), 'stable per site');
     }
 

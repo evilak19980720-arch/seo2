@@ -883,3 +883,5 @@ body .hero__points li{min-width:0;white-space:normal;line-height:1.35;font-size:
 .mobile-bar--i-dot a{position:relative}
 .mobile-bar--i-dot a:not(.mobile-bar__cta):not(.mobile-bar__button)[aria-current]::before{content:"";position:absolute;top:5px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--c-primary)}
 .mobile-bar--i-dot svg{stroke-width:1.6}
+/* Framed icons (menu button, bottom bar): the inner glyph is drawn smaller but keeps the line weight */
+.nav__toggle svg g[transform] *,.nav__menu-close svg g[transform] *,.mobile-bar svg g[transform] *{vector-effect:non-scaling-stroke}

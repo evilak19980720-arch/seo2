@@ -341,6 +341,12 @@ class ThemeContext
         return ['items' => $items, 'cta' => $cta, 'home_current' => $this->currentPath === '', 'home_icon' => BarIcons::svg('home', $this->iconSeed())];
     }
 
+    /** The phone header's menu button (open and close icons), one of MenuIcons' 50 per site. */
+    public function menuIcon(): array
+    {
+        return \App\Services\Theme\MenuIcons::pick($this->iconSeed());
+    }
+
     /** Which icon shapes the site draws: its own, and new ones with each new template. */
     protected function iconSeed(): string
     {
