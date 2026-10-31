@@ -126,6 +126,14 @@ class ThemeContext
 
     public function t(string $key, array $replace = []): string
     {
+        // Fixed wording with alternatives (lang/*/variants.php): each site says it its own way.
+        $options = Lang::has('variants.'.$key, $this->lang) ? (array) __('variants.'.$key, [], $this->lang) : [];
+        if (count($options) > 1) {
+            $pick = $options[hexdec(substr(md5($this->iconSeed().'|'.$key), 0, 8)) % count($options)];
+
+            return is_string($pick) ? strtr($pick, collect($replace)->mapWithKeys(fn ($v, $k) => [':'.$k => $v])->all()) : __('theme.'.$key, $replace, $this->lang);
+        }
+
         return __('theme.'.$key, $replace, $this->lang);
     }
 

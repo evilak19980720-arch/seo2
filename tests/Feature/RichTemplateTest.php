@@ -136,7 +136,7 @@ class RichTemplateTest extends TestCase
         preg_match('#<footer.*</footer>#s', $home, $footer);
         preg_match_all('#<details class="footer__group"(?: data-fold)? open><summary class="footer__title">([^<]+)</summary>#', $footer[0], $titles);
         $this->assertGreaterThanOrEqual(2, count($titles[1]));
-        $this->assertSame('Legal', end($titles[1]));
+        $this->assertContains(end($titles[1]), __('variants.legal', [], 'pt'), 'legal comes last, in one of its wordings');
         // Kept short: at most three groups and about a dozen links; the sitemap page lists the rest.
         $this->assertLessThanOrEqual(3, count($titles[1]));
         $this->assertLessThanOrEqual(14, substr_count($footer[0], '<li><a '));

@@ -141,4 +141,19 @@ class ThemeAndContentTest extends TestCase
         $this->assertCount(3, $shapes, 'sites draw different shapes');
         $this->assertSame(\App\Services\Theme\BarIcons::svg('games', '7#1'), \App\Services\Theme\BarIcons::svg('games', '7#1'), 'stable per site');
     }
+
+    public function test_fixed_wording_has_alternatives_in_every_language_that_keep_the_default_first(): void
+    {
+        foreach (['en', 'pt', 'es'] as $lang) {
+            $variants = __('variants', [], $lang);
+            $this->assertIsArray($variants, $lang);
+            foreach ($variants as $key => $options) {
+                $this->assertGreaterThanOrEqual(4, count(array_unique($options)), "{$lang}.{$key}");
+                $this->assertSame(__("theme.{$key}", [], $lang), $options[0], "{$lang}.{$key}: the default wording is one of them");
+            }
+            foreach ($variants['responsible_notice'] as $notice) {
+                $this->assertStringContainsString('18', $notice, 'every wording keeps the age limit');
+            }
+        }
+    }
 }
