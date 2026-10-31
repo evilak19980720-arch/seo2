@@ -506,4 +506,24 @@ class GameSiteTest extends TestCase
         }
         $this->assertGreaterThan(80, count(array_unique($menus)), 'menus differ between sites, also in order');
     }
+
+    public function test_wording_alternatives_stay_in_the_site_language(): void
+    {
+        $site = $this->gameSite(['locale' => 'fr-FR']);
+        $ctx = new ThemeContext($site, new MediaPublisher(storage_path('framework/testing/fr')));
+        // No French alternatives yet: the French interface string, never an English alternative.
+        $this->assertSame(__('theme.read_more', [], 'fr'), $ctx->t('read_more'));
+        foreach (range(1, 20) as $i) {
+            $other = $this->gameSite(['locale' => 'pt-BR']);
+            $text = (new ThemeContext($other, new MediaPublisher(storage_path('framework/testing/pt'))))->t('responsible_notice');
+            $this->assertStringContainsString('18', $text);
+            $this->assertDoesNotMatchRegularExpression('/\b(only|adults|gambling|play)\b/i', $text, 'Portuguese site, Portuguese wording');
+            $seen[] = $text;
+        }
+        $this->assertGreaterThan(10, count(array_unique($seen)), 'built from pieces, sites word the notice differently');
+
+        // Translated alternatives (stored per language) are used piece by piece.
+        \Illuminate\Support\Facades\Lang::addLines(['variants.responsible_notice.parts.0.0' => '18 ans et plus.', 'variants.responsible_notice.parts.1.0' => 'Jouez pour le plaisir ;', 'variants.responsible_notice.parts.2.0' => 'pas de jeu d\'argent ici.'], 'fr');
+        $this->assertSame('18 ans et plus. Jouez pour le plaisir ; pas de jeu d\'argent ici.', $ctx->t('responsible_notice'));
+    }
 }

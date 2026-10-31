@@ -148,11 +148,18 @@ class ThemeAndContentTest extends TestCase
             $variants = __('variants', [], $lang);
             $this->assertIsArray($variants, $lang);
             foreach ($variants as $key => $options) {
+                if (isset($options['parts'])) {
+                    $first = trim(implode(' ', array_filter(array_map(fn ($p) => $p[0], $options['parts']))));
+                    $this->assertSame(__("theme.{$key}", [], $lang), $first, "{$lang}.{$key}: the default wording is one of them");
+                    $this->assertGreaterThanOrEqual(30, array_product(array_map('count', $options['parts'])), "{$lang}.{$key}");
+
+                    continue;
+                }
                 $this->assertGreaterThanOrEqual(4, count(array_unique($options)), "{$lang}.{$key}");
                 $this->assertSame(__("theme.{$key}", [], $lang), $options[0], "{$lang}.{$key}: the default wording is one of them");
             }
-            foreach ($variants['responsible_notice'] as $notice) {
-                $this->assertStringContainsString('18', $notice, 'every wording keeps the age limit');
+            foreach ($variants['responsible_notice']['parts'][0] as $age) {
+                $this->assertStringContainsString('18', $age, 'every wording keeps the age limit');
             }
         }
     }

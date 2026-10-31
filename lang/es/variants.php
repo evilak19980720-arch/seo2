@@ -1,7 +1,8 @@
 <?php
 
 // Alternatives for fixed site wording: each site uses one of them (ThemeContext::t), so the same
-// sentence does not repeat word for word across sites. The first entry matches theme.php.
+// sentence does not repeat word for word across sites. The first entry matches theme.php. An entry with
+// "parts" is built from one piece of each list, joined by a space (an empty piece is left out).
 return [
     'read_more' => ['Leer más', 'Saber más', 'Seguir leyendo', 'Ver detalles', 'Descubre más', 'Más información'],
     'view_all' => ['Ver todo', 'Ver todos', 'Mostrar todos', 'Ver la lista completa', 'Explorar todo', 'Ver más'],
@@ -16,22 +17,15 @@ return [
     'related' => ['Artículos relacionados', 'Lee también', 'Más sobre el tema', 'Contenidos similares'],
     'child_grid' => ['Explora', 'Navega', 'Descubre', 'Echa un vistazo'],
     'back_home' => ['Volver al inicio', 'Ir a la página principal', 'Regresar al inicio', 'Página principal'],
-    'cookie_accept' => ['Aceptar', 'Aceptar cookies', 'De acuerdo', 'Permitir', 'OK, aceptar'],
-    'cookie_reject' => ['Rechazar', 'Rechazar cookies', 'No aceptar', 'Ahora no', 'Declinar'],
-    'cookie_text' => [
-        'Usamos cookies para medir el tráfico y mejorar el sitio.',
-        'Este sitio usa cookies para entender las visitas y mejorar tu experiencia.',
-        'Utilizamos cookies de estadística y publicidad. Puedes aceptarlas o rechazarlas.',
-        'Las cookies nos ayudan a medir las visitas y a mejorar el sitio para ti.',
-        'Para medir el tráfico y mejorar el contenido, este sitio usa cookies.',
-        'Usamos cookies para estadísticas de visitas. Tú decides.',
-    ],
-    'responsible_notice' => [
-        'Solo mayores de 18 años. Juega por diversión y haz pausas; este sitio no ofrece apuestas con dinero real.',
-        'Contenido para mayores de 18 años. Juega con moderación y descansa; no ofrecemos apuestas con dinero real.',
-        '+18. Jugar debe ser diversión: pon límites y haz pausas. Este sitio no acepta apuestas con dinero real.',
-        'Sitio para mayores de 18 años. Juega de forma responsable; aquí no hay apuestas con dinero real.',
-        'Solo mayores de edad (18+). Haz pausas y juega por ocio; este sitio no realiza apuestas con dinero real.',
-        'Prohibido para menores de 18 años. La diversión primero, con límites y pausas; sin apuestas con dinero real en este sitio.',
-    ],
+    'cookie_accept' => ['Aceptar', 'Aceptar cookies', 'De acuerdo', 'Permitir', 'OK, aceptar', 'Aceptar todas', 'Vale', 'Entendido, aceptar'],
+    'cookie_reject' => ['Rechazar', 'Rechazar cookies', 'No aceptar', 'Ahora no', 'Declinar', 'Solo esenciales', 'No, gracias', 'Prefiero no'],
+    'cookie_text' => ['parts' => [
+        ['Usamos cookies para medir el tráfico y mejorar el sitio.', 'Este sitio usa cookies para entender las visitas.', 'Utilizamos cookies de estadística y publicidad.', 'Las cookies nos ayudan a contar las visitas y mejorar el sitio.', 'Para medir el tráfico y mejorar el contenido, usamos cookies.', 'Usamos cookies para estadísticas de visitas.', 'Algunas cookies de este sitio miden cómo se usan las páginas.', 'Nuestras páginas usan cookies de estadística y anuncios.'],
+        ['', 'Puedes aceptarlas o rechazarlas.', 'Tú eliges.', 'Tú decides cuáles podemos usar.', 'Acéptalas o quédate solo con las esenciales.', 'Puedes cambiar tu elección cuando quieras.'],
+    ]],
+    'responsible_notice' => ['parts' => [
+        ['Solo mayores de 18 años.', 'Contenido para mayores de 18 años.', 'Solo adultos (18+).', 'Prohibido para menores de 18 años.', 'Sitio dirigido a mayores de 18 años.', '+18.', 'Edad mínima: 18 años.', 'Solo para personas de 18 años o más.'],
+        ['Juega por diversión y haz pausas;', 'Juega con moderación y haz pausas;', 'Jugar debe ser divertido: fija límites y descansa;', 'Juega de forma responsable, como pasatiempo;', 'Haz pausas regulares y juega por ocio;', 'La diversión primero, con límites y pausas;', 'Fija un límite de tiempo y respétalo;', 'Juega con calma y para cuando deje de ser divertido;'],
+        ['este sitio no ofrece apuestas con dinero real.', 'no ofrecemos apuestas con dinero real.', 'este sitio no acepta apuestas con dinero real.', 'aquí no hay apuestas con dinero real.', 'este sitio no realiza apuestas con dinero real.', 'no aceptamos apuestas en dinero.', 'nada en este sitio implica apuestas con dinero real.', 'este no es un sitio de apuestas con dinero real.'],
+    ]],
 ];

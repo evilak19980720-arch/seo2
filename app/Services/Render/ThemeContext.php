@@ -126,12 +126,23 @@ class ThemeContext
 
     public function t(string $key, array $replace = []): string
     {
-        // Fixed wording with alternatives (lang/*/variants.php): each site says it its own way.
-        $options = Lang::has('variants.'.$key, $this->lang) ? (array) __('variants.'.$key, [], $this->lang) : [];
-        if (count($options) > 1) {
-            $pick = $options[hexdec(substr(md5($this->iconSeed().'|'.$key), 0, 8)) % count($options)];
-
-            return is_string($pick) ? strtr($pick, collect($replace)->mapWithKeys(fn ($v, $k) => [':'.$k => $v])->all()) : __('theme.'.$key, $replace, $this->lang);
+        // Fixed wording with alternatives (lang/*/variants.php): each site says it its own way, always in its own
+        // language (a language without its own alternatives never borrows another language's).
+        $options = Lang::has('variants.'.$key, $this->lang, false) ? __('variants.'.$key, [], $this->lang) : null;
+        $pick = fn (array $list, string $salt) => $list === [] ? null : array_values($list)[hexdec(substr(md5($this->iconSeed().'|'.$key.$salt), 0, 8)) % count($list)];
+        $text = null;
+        if (is_array($options['parts'] ?? null)) {
+            // Built from one piece of each list: many more wordings than a list of whole sentences.
+            $pieces = [];
+            foreach (array_values($options['parts']) as $i => $part) {
+                $pieces[] = is_array($part) ? $pick(array_filter($part, 'is_string'), '|'.$i) : null;
+            }
+            $text = in_array(null, $pieces, true) ? null : trim(implode(' ', array_filter($pieces, fn ($p) => trim($p) !== '')));
+        } elseif (is_array($options) && count($options) > 1) {
+            $text = $pick(array_filter($options, 'is_string'), '');
+        }
+        if (is_string($text) && $text !== '') {
+            return strtr($text, collect($replace)->mapWithKeys(fn ($v, $k) => [':'.$k => $v])->all());
         }
 
         return __('theme.'.$key, $replace, $this->lang);

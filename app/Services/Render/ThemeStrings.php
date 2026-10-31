@@ -31,10 +31,14 @@ class ThemeStrings
         return storage_path("app/theme-lang/{$lang}.json");
     }
 
-    /** English source strings, flattened ("page_titles.home" => "Home"). */
+    /**
+     * English source strings, flattened ("page_titles.home" => "Home"), then the alternative wordings
+     * ("variants.cookie_text.parts.0.1" => "…"), so a site in any language says them its own way too.
+     */
     public static function source(): array
     {
-        return Arr::dot(require lang_path('en/theme.php'));
+        return Arr::dot(require lang_path('en/theme.php'))
+            + array_filter(Arr::dot(['variants' => require lang_path('en/variants.php')]), fn ($v) => is_string($v) && $v !== '');
     }
 
     /** Load a stored translation into the translator (no-op for bundled languages). */
@@ -46,7 +50,7 @@ class ThemeStrings
         self::$loaded[$lang] = true;
         $data = is_file(self::file($lang)) ? json_decode((string) file_get_contents(self::file($lang)), true) : null;
         if (is_array($data['strings'] ?? null)) {
-            Lang::addLines(collect($data['strings'])->mapWithKeys(fn ($v, $k) => ["theme.{$k}" => $v])->all(), $lang);
+            Lang::addLines(collect($data['strings'])->mapWithKeys(fn ($v, $k) => [str_starts_with($k, 'variants.') ? $k : "theme.{$k}" => $v])->all(), $lang);
         }
     }
 
