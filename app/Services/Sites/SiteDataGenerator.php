@@ -48,6 +48,28 @@ class SiteDataGenerator
 
     public const DATES = ['release_date', 'starts_at', 'ends_at', 'date'];
 
+    /** Game parameters the AI may fill from what is known about the game when the sources give none. */
+    public const GAME_FIGURES = ['rtp', 'volatility', 'max_win', 'paylines', 'reels', 'min_bet', 'max_bet'];
+
+    /** Game fields a detail page should show; missing ones are asked for again while the copy is written. */
+    public const GAME_DETAILS = ['provider', 'rtp', 'volatility', 'max_win', 'paylines', 'reels', 'min_bet', 'max_bet', 'devices', 'mechanics', 'release_date'];
+
+    /** A plausible game parameter in a tidy form, or null (an RTP of 120 % or 12 reels is a mistake, not a fact). */
+    public static function gameFigure(string $field, string $value): ?string
+    {
+        $value = trim($value);
+        $number = preg_match('/\d+(?:[.,]\d+)?/', $value, $m) ? (float) str_replace(',', '.', $m[0]) : null;
+
+        return match ($field) {
+            'rtp' => $number !== null && $number >= 80 && $number <= 99.9 ? rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.').'%' : null,
+            'reels' => $number !== null && $number >= 1 && $number <= 8 && $number == (int) $number ? $value : null,
+            'paylines' => $number !== null && $number >= 1 && $number <= 200000 ? $value : null,
+            'max_win', 'min_bet', 'max_bet' => $number !== null && $number > 0 ? $value : null,
+            'volatility' => mb_strlen($value) <= 30 && ! preg_match('/^(n\/?a|unknown|none|-)$/i', $value) ? $value : null,
+            default => $value,
+        };
+    }
+
     public const MAX_ITEMS = ['game' => 30, 'provider' => 12, 'promotion' => 12, 'event' => 12, 'notice' => 12, 'news' => 12];
 
     /** @var array<int, string> what happened, for the task log */
@@ -279,7 +301,16 @@ class SiteDataGenerator
 
                 continue;
             }
-            // A figure is kept only when the sources state each of its numbers.
+            // Game parameters may come from what is publicly known about the game (or the AI's best reading of
+            // it) when the sources say nothing; they only have to be plausible. Other figures (offer amounts,
+            // requirements…) are kept only when the sources state each of their numbers.
+            if ($collection === 'game' && in_array($field, self::GAME_FIGURES, true)) {
+                if (($value = self::gameFigure($field, $value)) !== null) {
+                    $data[$field] = $value;
+                }
+
+                continue;
+            }
             if (in_array($field, self::FIGURES, true) && preg_match_all('/\d+(?:[.,]\d+)?/', $value, $m)
                 && collect($m[0])->contains(fn ($n) => ! str_contains($factsLower, $n) && ! str_contains($factsLower, strtr($n, '.,', ',.')))) {
                 continue;
@@ -391,6 +422,8 @@ class SiteDataGenerator
                 'summary' => $entry->summary,
                 'data' => $entry->data ?: null,
                 'sections' => collect($definitions[$entry->collection]['sections'] ?? [])->mapWithKeys(fn ($s) => [$s['key'] => $s['topic'].(empty($s['source']) ? '' : ' [sources only]')])->all(),
+                // Missing game details are written with the copy: what is known about the game, else the best reading of it.
+                'missing_data' => $entry->collection === 'game' ? (array_values(array_filter(self::GAME_DETAILS, fn ($f) => blank($entry->get($f)))) ?: null) : null,
                 'feedback' => $words !== null ? 'The first answer was too thin ('.($words[$entry->slug] ?? 0).' words). Write every section you can support, 80-220 words each, using the reference text, the item data and the brand profile for real details; at least '.SeoRules::THIN_WORDS.' words in all.' : null,
             ]);
             $reference .= self::mentions($pages, $entry->title);
@@ -420,6 +453,9 @@ class SiteDataGenerator
                     $sections[$def['key']] = ['heading' => $heading ?: null, 'html' => $html];
                 }
             }
+            if ($entry->collection === 'game' && is_array($res[$entry->slug]['_data'] ?? null)) {
+                $this->fillGameData($entry, $res[$entry->slug]['_data']);
+            }
             $count = SeoRules::wordCount($sections);
             if ($sections !== [] && ($words === null || $count > ($words[$entry->slug] ?? 0))) {
                 $entry->update(['sections' => $sections]);
@@ -431,6 +467,21 @@ class SiteDataGenerator
         }
 
         return [$written, $thin];
+    }
+
+    /** Adds the game details the copy call returned for fields still empty (data from the sources always wins). */
+    protected function fillGameData(Entry $entry, array $answer): void
+    {
+        $data = (array) $entry->data;
+        $clean = $this->cleanData('game', array_intersect_key($answer, array_flip(self::GAME_DETAILS)), '');
+        foreach ($clean as $field => $value) {
+            if (blank($data[$field] ?? null)) {
+                $data[$field] = $value;
+            }
+        }
+        if ($data !== (array) $entry->data) {
+            $entry->update(['data' => $data]);
+        }
     }
 
     /** "key = label" list of a game vocabulary for the prompt. */

@@ -231,7 +231,7 @@ class GameSiteTest extends TestCase
         $this->assertContains("{$gamesSlug}/fortune-tiger", $written, 'games own the game detail pages');
 
         // The game lobby (under the game centre) has search and filters; it shares the game detail pages.
-        $lobby = file_get_contents("{$dir}/".$site->pages()->where('type', 'hall')->value('slug').'/index.html');
+        $lobby = file_get_contents("{$dir}/".$site->pages()->where('type', 'games')->value('slug').'/index.html');
         $this->assertStringContainsString('data-lobby', $lobby);
         $this->assertStringContainsString('data-filter="provider"', $lobby);
         $this->assertStringNotContainsString('data-tab="favorites"', $lobby, 'no personal tabs');
@@ -306,7 +306,7 @@ class GameSiteTest extends TestCase
         $tiger = $site->entries()->where('slug', 'fortune-tiger')->first();
         $this->assertSame('PG Soft', $tiger->get('provider'));
         $this->assertSame(['hot'], $tiger->tags(), 'unknown tags are dropped');
-        $this->assertNull($tiger->get('rtp'), 'a figure the sources do not state is dropped');
+        $this->assertSame('96.81%', $tiger->get('rtp'), 'a game parameter may come from what is known about the game');
         $this->assertNotNull($tiger->image, 'image matched by the tile name');
         $this->assertStringNotContainsString('5000x', $tiger->sections['details']['html']);
         $this->assertNotNull($site->entries()->where('slug', 'gates-of-olympus')->value('image'));

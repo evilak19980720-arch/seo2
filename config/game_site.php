@@ -122,13 +122,13 @@ return [
     // the parents listed for it that is in the menu (the positioning's own children first);
     // "game_centre" pages are always on the site, under games.
     'menu_required' => ['games', 'blog'],
-    'menu_pool' => ['providers', 'promotions', 'events', 'academy', 'guide', 'help', 'about', 'download', 'notices', 'hall', 'game_intro', 'business'],
+    'menu_pool' => ['providers', 'promotions', 'events', 'academy', 'guide', 'help', 'about', 'download', 'notices', 'game_intro', 'business'],
     'menu_size' => [5, 7],
     'menu_favoured' => 0.75,
     'dropdown_max' => 6,
-    'game_centre' => ['hall', 'game_intro', 'providers'],
+    'game_centre' => ['game_intro', 'providers'],
     'child_of' => [
-        'hall' => ['games'], 'game_intro' => ['games'], 'providers' => ['games'], 'slot_types' => ['games', 'game_intro'],
+        'game_intro' => ['games'], 'providers' => ['games'], 'slot_types' => ['games', 'game_intro'],
         'themes' => ['games', 'game_intro'], 'mechanics' => ['games', 'game_intro'], 'academy' => ['games', 'guide', 'help'],
         'guide' => ['help', 'academy'], 'notices' => ['help', 'about'], 'contact' => ['help', 'about'],
         'brand_story' => ['about'], 'company' => ['about'], 'press' => ['about'], 'official_channels' => ['about', 'help'],
@@ -143,13 +143,12 @@ return [
     // The app page joins the menu (before help) when the brand has an app.
     'app_page' => 'download',
     // Pages that no longer exist on their own, and the page their old address now leads to (301).
-    'moved' => ['game_math' => 'academy', 'lobby' => 'hall', 'news' => 'blog', 'status' => 'notices', 'behind_scenes' => 'blog'],
+    'moved' => ['game_math' => 'academy', 'lobby' => 'games', 'hall' => 'games', 'news' => 'blog', 'status' => 'notices', 'behind_scenes' => 'blog'],
     // Which pages a page or detail page links to first (1.md section 7); missing ones are skipped.
     'related' => [
-        'games' => ['hall', 'game_intro', 'providers', 'slot_types', 'themes', 'mechanics'],
-        'game_intro' => ['hall', 'mechanics', 'academy'],
-        'hall' => ['game_intro', 'providers', 'themes'],
-        'mechanics' => ['academy', 'game_intro', 'hall'],
+        'games' => ['game_intro', 'providers', 'slot_types', 'themes', 'mechanics'],
+        'game_intro' => ['games', 'mechanics', 'academy'],
+        'mechanics' => ['academy', 'game_intro', 'games'],
         'providers' => ['games', 'slot_types', 'academy'],
         'slot_types' => ['themes', 'academy', 'games'],
         'themes' => ['slot_types', 'games', 'academy'],
@@ -160,7 +159,7 @@ return [
         'notices' => ['help', 'contact', 'security'],
         'help' => ['contact', 'guide', 'notices'],
         'about' => ['brand_story', 'official_channels', 'contact'],
-        'entry:game' => ['hall', 'mechanics', 'academy', 'slot_types', 'themes'],
+        'entry:game' => ['games', 'mechanics', 'academy', 'slot_types', 'themes'],
         'entry:provider' => ['games', 'slot_types'],
         'entry:promotion' => ['bonus_terms', 'help', 'games'],
         'entry:event' => ['promotions', 'games', 'help'],
@@ -299,16 +298,14 @@ return [
             ],
         ],
 
-        // 二、游戏中心（一级）：入口页。二级：游戏介绍（讲特色与规则）、游戏大厅（搜索、分类、筛选）、
-        // 游戏供应商，以及按类型、主题、机制组织的专题页；介绍和大厅共用同一套游戏详情页（/游戏中心/游戏/）。
+        // 二、游戏中心（一级）：点进来就是游戏列表（搜索、分类、筛选），点游戏进入游戏详情页（/游戏中心/游戏/）。
+        // 二级：游戏介绍（讲特色与规则）、游戏供应商，以及按类型、主题、机制组织的专题页；都用同一套游戏详情页。
         'games' => [
-            'label' => '游戏中心', 'slug' => $slug('games', 'jogos', 'juegos'), 'nav' => 'main', 'required' => true, 'min_words' => 250,
+            'label' => '游戏中心', 'slug' => $slug('games', 'jogos', 'juegos'), 'nav' => 'main', 'required' => true, 'min_words' => 0,
             'sections' => [
-                $s('overview', 'prose', '游戏中心介绍', 'overview of the games on the site and where to find what', $req),
-                $s('centre', 'link_grid', '游戏中心入口', 'the parts of the game centre', $req + ['links' => ['hall', 'game_intro', 'providers', 'slot_types', 'themes', 'mechanics']]),
-                $list('hot', '热门游戏', 'popular games', 'game', 'hot'),
-                $list('new', '新上线游戏', 'newly added games', 'game', 'new'),
+                $s('lobby', 'game_lobby', '游戏列表 / 搜索 / 筛选', 'every game with search and filters by provider, type, theme and device', $req),
                 $s('categories', 'link_grid', '按类型浏览', 'browse by type', ['links' => 'sections:slot_types']),
+                $s('themes', 'link_grid', '按主题浏览', 'browse by theme', ['links' => 'sections:themes']),
                 $s('faq', 'faq', '游戏常见问题', 'common questions about the games'),
             ],
         ],
@@ -322,15 +319,6 @@ return [
                 $list('classic', '经典玩法', 'games with simple, classic rules', 'game', 'classic'),
                 $s('topics', 'link_grid', '游戏专题', 'topic pages by type, theme and mechanic', ['links' => ['slot_types', 'themes', 'mechanics', 'academy']]),
                 $s('faq', 'faq', '规则常见问题', 'questions about game rules'),
-            ],
-        ],
-        // 二级：游戏大厅，侧重搜索、分类和筛选；和游戏介绍共用游戏详情页。
-        'hall' => [
-            'label' => '游戏大厅', 'slug' => $slug('game-lobby', 'salao-de-jogos', 'sala-de-juegos'), 'nav' => 'secondary', 'parent' => 'games', 'min_words' => 0,
-            'sections' => [
-                $s('lobby', 'game_lobby', '全部游戏 / 搜索 / 筛选', 'every game with search and filters by provider, type, theme and device', $req),
-                $s('categories', 'link_grid', '按类型浏览', 'browse by type', ['links' => 'sections:slot_types']),
-                $s('themes', 'link_grid', '按主题浏览', 'browse by theme', ['links' => 'sections:themes']),
             ],
         ],
         // 二级专题：按机制组织的游戏合集，每个机制一个三级合集页（站上至少 3 款游戏用到才生成）。

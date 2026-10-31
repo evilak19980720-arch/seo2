@@ -58,6 +58,7 @@ class Settings
             'drop_threshold' => 0.5,
             'articles_generated_per_run' => 1,
             'ai_images_per_site' => 8,
+            'ai_game_shots_per_site' => 12,
             'qa_enabled' => true,
             'lighthouse_enabled' => true,
             'qa_rounds' => 2,

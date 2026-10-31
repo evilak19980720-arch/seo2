@@ -156,4 +156,14 @@ class ThemeAndContentTest extends TestCase
             }
         }
     }
+
+    public function test_game_parameters_are_kept_only_when_plausible(): void
+    {
+        $f = fn ($k, $v) => \App\Services\Sites\SiteDataGenerator::gameFigure($k, $v);
+        $this->assertSame('96.5%', $f('rtp', '96,50 %'));
+        $this->assertNull($f('rtp', '120%'));
+        $this->assertNull($f('reels', '15'));
+        $this->assertSame('5', $f('reels', '5'));
+        $this->assertNull($f('volatility', 'N/A'));
+    }
 }

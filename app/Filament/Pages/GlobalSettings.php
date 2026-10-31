@@ -100,6 +100,8 @@ class GlobalSettings extends Page
                         TextInput::make('server_ip')->label('服务器公网 IP')->ip(),
                         TextInput::make('ai_images_per_site')->label('每站最多 AI 配图数')->numeric()->minValue(0)->required()
                             ->helperText('首页大图和内页封面没有真实图片时，由「AI 用途分配」里的图片接口生成；每张只生成一次。填 0 关闭'),
+                        TextInput::make('ai_game_shots_per_site')->label('每站最多 AI 游戏截图数')->numeric()->minValue(0)->required()
+                            ->helperText('游戏详情页没有截图时，按游戏主题生成一张游戏画面；排在前面的游戏先生成，每张只生成一次。填 0 关闭'),
                         Toggle::make('lighthouse_enabled')->label('Lighthouse 检测')
                             ->helperText('抽查页面的性能和 SEO 分，不达标就自动调整设计后重测；也用于检查自定义 CSS 和重建后的抽查。需要服务器装有 Lighthouse，关闭后跳过'),
                         Toggle::make('qa_enabled')->label('生成后 AI 质检（美观 + SEO）')
@@ -173,7 +175,7 @@ class GlobalSettings extends Page
                 unset($data[$key]);
             }
         }
-        foreach (['cap_months_0_3', 'cap_months_3_6', 'cap_after_6', 'cap_step', 'cap_max', 'min_completeness', 'cold_days', 'min_list_articles', 'ai_images_per_site', 'qa_rounds', 'qa_max_minutes', 'qa_min_design', 'qa_min_seo'] as $int) {
+        foreach (['cap_months_0_3', 'cap_months_3_6', 'cap_after_6', 'cap_step', 'cap_max', 'min_completeness', 'cold_days', 'min_list_articles', 'ai_images_per_site', 'ai_game_shots_per_site', 'qa_rounds', 'qa_max_minutes', 'qa_min_design', 'qa_min_seo'] as $int) {
             $data[$int] = (int) $data[$int];
         }
         foreach (['cap_raise_ratio', 'intra_site_similarity', 'cross_site_similarity', 'page_similarity', 'drop_threshold'] as $float) {

@@ -2,6 +2,10 @@
     $sections = collect($definition['sections'] ?? [])->map(fn ($s) => ($entry->sections[$s['key']] ?? null) ? ['key' => $s['key']] + (array) $entry->sections[$s['key']] : null)->filter(fn ($s) => filled($s['html'] ?? null))->values();
     $params = $entry->params();
     $media = collect((array) $entry->get('images', []))->filter(fn ($p) => is_string($p) && $p !== $entry->image)->map(fn ($p) => $ctx->image($p, 1200))->filter()->take(6)->values();
+    // No screenshots of its own: the AI game screen drawn for this game, when there is one.
+    if ($media->isEmpty() && $entry->collection === 'game' && filled($shot = $ctx->site->ai_images['shot:'.$entry->slug]['path'] ?? null) && ($img = $ctx->image($shot, 1200))) {
+        $media = collect([$img]);
+    }
     $status = in_array($entry->collection, ['promotion', 'event'], true) ? $entry->status() : null;
     $date = $entry->date();
     // Classification parameters link to the page that groups them (provider page, type and theme collections);
