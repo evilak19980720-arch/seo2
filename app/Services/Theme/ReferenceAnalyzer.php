@@ -371,6 +371,11 @@ class ReferenceAnalyzer
             $d['status'] = $res->status();
             $html = $res->successful() ? $this->slim($res->body()) : null;
             $d['blocked'] = in_array($res->status(), [403, 429, 503], true) || ($html !== null && $this->isChallenge($html));
+            if (! $d['blocked'] && $html !== null && ($why = $this->blockPage($html, (string) ($res->effectiveUri() ?? $url)))) {
+                // A geo / access block page is not the site: its colours and text must not be used.
+                $d['blocked'] = true;
+                $d['messages'][] = "参考网站返回的是屏蔽页（{$why}），不是真实网站，多半是屏蔽了服务器所在的国家或地区。读到的配色和内容都不会使用，请在「参考截图」上传在本地浏览器打开时的首页截图";
+            }
         } catch (Throwable $e) {
             $d['messages'][] = '请求参考网站失败：'.Str::limit($e->getMessage(), 120);
         }
@@ -392,6 +397,9 @@ class ReferenceAnalyzer
                 if ($rendered !== null && $this->isChallenge($rendered)) {
                     $d['blocked'] = true;
                     $d['messages'][] = '参考网站要求人机验证，无法自动读取，请上传首页截图';
+                } elseif ($rendered !== null && ($why = $this->blockPage($rendered, $url))) {
+                    $d['blocked'] = true;
+                    $d['messages'][] = "参考网站返回的是屏蔽页（{$why}），不是真实网站，请在「参考截图」上传首页截图";
                 } elseif ($rendered !== null && $this->visibleTextLength($rendered) > $text) {
                     $html = $rendered;
                     $d['via'] = 'browser';
@@ -503,6 +511,38 @@ class ReferenceAnalyzer
     protected function isChallenge(string $html): bool
     {
         return (bool) preg_match('/cf-challenge|challenge-platform|Just a moment\.\.\.|Attention Required! \| Cloudflare|captcha-delivery|px-captcha|Checking your browser/i', substr($html, 0, 200_000));
+    }
+
+    /**
+     * Why a page is an access block page rather than the site (country / region blocks, "access
+     * denied", firewall bans), or null. The address is checked too: such sites often redirect to
+     * /CountryBlocked, /blocked.html, /access-denied… Text patterns only count on short pages,
+     * so a real page that mentions "blocked" somewhere is not mistaken for one.
+     */
+    public function blockPage(string $html, string $url = ''): ?string
+    {
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        if (preg_match('#(country|geo|region|ip)[-_]?(block|restrict|ban)|/(blocked|block|banned|forbidden|access[-_]?denied|restricted|unavailable|not[-_]?available)(\.\w+)?/?$#i', $path)) {
+            return '跳转到 '.$path;
+        }
+        $text = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(preg_replace('/<(script|style|noscript|template|svg)[^>]*>.*?<\/\1>/is', ' ', $html)))));
+        if (mb_strlen($text) > 2500) {
+            return null;
+        }
+        $patterns = [
+            '/country (is )?blocked|blocked (in|from) your (country|region)|requested host was blocked/i',
+            '/not (available|accessible) in your (country|region|location|area)|unavailable in your (country|region|location)|restricted in your (country|region)/i',
+            '/(access|request) (is |has been )?(denied|forbidden|blocked)|you (have been|are) blocked|sorry, you have been blocked/i',
+            '/\berror (1005|1006|1009|1012|1015|1020)\b|has banned the country|owner of this website .{0,40} (banned|blocked)/i',
+            '/(访问|您的).{0,10}(被拒绝|受限|被禁止|被屏蔽)|所在(的)?(地区|国家).{0,10}(无法|不能|禁止)访问|地区限制/u',
+        ];
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $text, $m)) {
+                return '页面写着「'.Str::limit($m[0], 40).'」';
+            }
+        }
+
+        return null;
     }
 
     protected function visibleTextLength(string $html): int

@@ -71,6 +71,31 @@ class ReferenceImportTest extends TestCase
         $this->assertStringContainsString('请上传首页截图', implode("\n", $analyzer->report(null)));
     }
 
+    public function test_geo_and_access_block_pages_are_not_read_as_the_site(): void
+    {
+        config(['platform.chromium_bin' => '/nonexistent/chromium']);
+        $blockPage = '<html><head><title>Country Blocked</title><link rel="stylesheet" href="/b.css"><style>body{background:#fff;color:#333}a{color:#337ab7}</style></head><body><h1>Country Blocked</h1><p>The requested host was blocked on this server.</p></body></html>';
+        Http::fake([
+            'geo.test/CountryBlocked*' => Http::response($blockPage),
+            'geo.test/*' => Http::response('', 302, ['Location' => 'https://geo.test/CountryBlocked']),
+            'denied.test/*' => Http::response('<html><body><h2>Sorry, you have been blocked</h2><p>You are unable to access this site.</p></body></html>'),
+            'zh.test/*' => Http::response('<html><body><p>您所在的地区无法访问本站</p></body></html>'),
+            'real.test/*' => Http::response('<html><head><title>Casa de jogos</title><style>body{background:#0b1a33}</style></head><body><nav><a href="/">Início</a><a href="/jogos">Jogos</a><a href="/promo">Promoções</a></nav><main><h1>Casa de jogos</h1><p>'.str_repeat('Jogue slots no celular com rodadas rápidas e gráficos bonitos. ', 60).'Contas suspeitas são blocked by our team after review.</p></main></body></html>'),
+        ]);
+        $analyzer = app(ReferenceAnalyzer::class);
+
+        foreach (['https://geo.test/', 'https://denied.test/', 'https://zh.test/'] as $url) {
+            $this->assertNull($analyzer->analyze($url), $url);
+            $this->assertTrue($analyzer->diagnostics['blocked'], $url);
+            $this->assertStringContainsString('屏蔽页', implode("\n", $analyzer->diagnostics['messages']), $url);
+        }
+        $this->assertNull($analyzer->blockPage('<p>x</p>', 'https://a.test/jogos/blocked-slot-machine'), 'a game named "blocked…" is not a block page');
+
+        $real = $analyzer->analyze('https://real.test/');
+        $this->assertNotNull($real, 'a long real page that mentions "blocked" is still read');
+        $this->assertSame('#0b1a33', $real['colors']['background']);
+    }
+
     public function test_switches_import_images_to_media_disk_and_send_reference_text_to_ai(): void
     {
         Storage::fake('public');

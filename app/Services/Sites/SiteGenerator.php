@@ -411,14 +411,16 @@ class SiteGenerator
         }
         $this->referenceData = $reference;
 
-        // Uploaded screenshots: their colours fill whatever the HTML/CSS analysis could not find.
+        // Uploaded screenshots show what visitors really see: their colours win over the CSS analysis
+        // (stylesheets list many colours that are barely used), which only fills what they lack.
         $shotPaths = collect($site->reference_images ?? [])->map(fn ($p) => Media::localPath($p))->filter(fn ($p) => $p && is_file($p))->values()->all();
         if ($shotPaths !== [] && ($fromImages = rescue(fn () => $this->reference->imageColors($shotPaths), null))) {
             $reference ??= ['url' => $site->reference_url, 'title' => null, 'colors' => [], 'fonts' => [], 'menu' => [], 'sections' => [], 'structure' => []];
             foreach (['primary', 'background', 'text'] as $key) {
-                $reference['colors'][$key] = ($reference['colors'][$key] ?? null) ?: $fromImages[$key];
+                $reference['colors'][$key] = ($fromImages[$key] ?? null) ?: ($reference['colors'][$key] ?? null);
             }
-            $reference['colors']['palette'] = array_values(array_unique(array_merge($reference['colors']['palette'] ?? [], $fromImages['palette'])));
+            $reference['colors']['palette'] = array_values(array_unique(array_merge($fromImages['palette'], $reference['colors']['palette'] ?? [])));
+            $this->designNotes[] = '配色以上传的参考截图为准：主色 '.($reference['colors']['primary'] ?? '未识别').'，背景 '.($reference['colors']['background'] ?? '未识别');
         }
 
         if ($site->reference_import_images && ! empty($this->referenceData['images'])) {
