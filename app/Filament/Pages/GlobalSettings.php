@@ -130,6 +130,8 @@ class GlobalSettings extends Page
                         TextInput::make('oss_endpoint')->label('Endpoint'),
                         TextInput::make('oss_cdn_url')->label('CDN 域名')->url(),
                     ]),
+                    Toggle::make('media_via_oss')->label('网站图片从对象存储域名加载')
+                        ->helperText('默认关闭：网站图片走各站自己的域名（/media/，由 Cloudflare 缓存），所有站共用一个图片域名会让谷歌把它们关联成站群。只在服务器带宽不够时打开'),
                     Text::make('填写 Access Key、Secret、Bucket 并保存后，后台上传的 LOGO、品牌图片、参考截图、文章图片等都会存到对象存储；未配置时存在服务器本地。阿里云 OSS 的 Region 填 cn-hangzhou 这类地域 ID，Endpoint 可留空自动生成。'),
                 ]),
                 Tab::make('搜索引擎')->schema([

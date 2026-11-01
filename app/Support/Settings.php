@@ -59,6 +59,7 @@ class Settings
             'articles_generated_per_run' => 1,
             'ai_images_per_site' => 8,
             'ai_game_shots_per_site' => 12,
+            'media_via_oss' => false,
             'qa_enabled' => true,
             'lighthouse_enabled' => true,
             'qa_rounds' => 2,

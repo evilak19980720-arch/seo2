@@ -4,6 +4,7 @@ namespace App\Services\Render;
 
 use App\Models\Site;
 use App\Support\Media;
+use App\Support\Settings;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
@@ -11,10 +12,10 @@ use Throwable;
 /**
  * Copies brand images into a site's static output as WebP (+ AVIF when GD
  * supports it), resized to a max width, and reports real dimensions so
- * templates can write width/height and avoid layout shift. With object
- * storage configured, the converted files are uploaded there (public, long
- * cache) and pages point at the OSS / CDN URL; otherwise, or when the
- * bucket's files cannot be read publicly, they are served from the site.
+ * templates can write width/height and avoid layout shift. Pages load them
+ * from the site's own domain; only with the "media_via_oss" setting on are
+ * they uploaded to object storage and loaded from the OSS / CDN URL (and
+ * served from the site again when the bucket cannot be read publicly).
  */
 class MediaPublisher
 {
@@ -27,7 +28,16 @@ class MediaPublisher
     /** @var array<string, string>|null local file name => public URL */
     protected ?array $manifest = null;
 
+    /** @var array<string, true> file names (without extension) the pages of this build use */
+    protected array $used = [];
+
     public function __construct(protected string $siteDir, protected ?string $host = null) {}
+
+    /** @return array<string, true> */
+    public function used(): array
+    {
+        return $this->used;
+    }
 
     /** Absolute URL of a published image (local paths get the site's base URL). */
     public static function absolute(Site $site, string $src): string
@@ -56,7 +66,9 @@ class MediaPublisher
     /** Swap local /media/ paths for object-storage URLs when possible. */
     protected function remote(array $image): array
     {
-        if ($this->host === null || $this->remoteOk === false || ! Media::configured()) {
+        // By default pictures are served from the site's own domain (/media/ on the site, cached by
+        // Cloudflare): one shared object-storage host on every site of the network would tie them together.
+        if ($this->host === null || $this->remoteOk === false || ! Media::configured() || ! Settings::get('media_via_oss', false)) {
             return $image;
         }
         $urls = [];
@@ -110,7 +122,9 @@ class MediaPublisher
 
     protected function convert(string $source, int $maxWidth): ?array
     {
-        $name = substr(md5($source), 0, 16).'-'.$maxWidth;
+        // Named per site: the same picture on two sites never has the same file name.
+        $name = substr(md5(($this->host ?? '').'|'.$source), 0, 16).'-'.$maxWidth;
+        $this->used[$name] = true;
         $webpPath = "{$this->siteDir}/media/{$name}.webp";
         $avifPath = "{$this->siteDir}/media/{$name}.avif";
 

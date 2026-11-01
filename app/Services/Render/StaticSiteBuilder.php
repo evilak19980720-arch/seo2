@@ -87,6 +87,16 @@ class StaticSiteBuilder
 
         $this->writeSupportFiles($site, $renderer, $tmp);
 
+        // Pictures no page of this build uses any more (renamed, replaced) are dropped.
+        $used = $renderer->ctx->media->used();
+        if ($used !== [] && is_dir("{$tmp}/media")) {
+            foreach (File::files("{$tmp}/media") as $file) {
+                if (! str_starts_with($file->getFilename(), '.') && ! isset($used[$file->getFilenameWithoutExtension()])) {
+                    @unlink($file->getPathname());
+                }
+            }
+        }
+
         // Atomic swap.
         $old = $final.'.old';
         File::deleteDirectory($old);
