@@ -3,9 +3,10 @@
 namespace App\Services\Domains;
 
 use App\Models\Domain;
+use App\Models\RegistrarAccount;
 use App\Services\Integrations\Cloudflare;
 use App\Services\Integrations\IntegrationException;
-use App\Services\Integrations\NameSilo;
+use App\Services\Registrars\Registrar;
 use App\Services\Sites\SiteProvisioner;
 use Illuminate\Support\Facades\DB;
 
@@ -50,14 +51,14 @@ class DomainSync
     }
 
     /**
-     * One step for a domain registered at NameSilo: add it to Cloudflare (or reuse its zone when it is
-     * already there), then point its name servers at NameSilo to the zone's Cloudflare name servers.
+     * One step for a domain at a registrar: add it to Cloudflare (or reuse its zone when it is
+     * already there), then point its name servers at the registrar to the zone's Cloudflare name servers.
      *
      * @return array{domain: Domain, changed: bool} changed = false when the NS already pointed there
      */
-    public function connectFromNameSilo(string $name, ?NameSilo $registrar = null): array
+    public function connectFromRegistrar(string $name, Registrar|RegistrarAccount $account): array
     {
-        $registrar ??= new NameSilo;
+        $registrar = $account instanceof RegistrarAccount ? $account->registrar() : $account;
         $name = Domain::normalize($name);
         if (! preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $name)) {
             throw new \InvalidArgumentException("域名格式不正确：{$name}");
@@ -71,6 +72,9 @@ class DomainSync
                 $zone = collect($this->cf->listZones())->first(fn ($z) => Domain::normalize($z['name']) === $name) ?? throw $e;
             }
             $domain = Domain::updateOrCreate(['name' => $name], self::attributes($zone));
+        }
+        if ($account instanceof RegistrarAccount && $domain->registrar_account_id !== $account->id) {
+            $domain->update(['registrar_account_id' => $account->id]);
         }
         $target = array_map('strtolower', (array) $domain->name_servers);
         $current = $registrar->nameServers($name);

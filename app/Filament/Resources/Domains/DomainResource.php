@@ -7,9 +7,9 @@ use App\Filament\Resources\Domains\Pages\EditDomain;
 use App\Filament\Resources\Domains\Pages\ListDomains;
 use App\Filament\Resources\Domains\Pages\ManageDnsRecords;
 use App\Models\Domain;
+use App\Models\RegistrarAccount;
 use App\Services\Domains\DomainSync;
 use App\Services\Integrations\Cloudflare;
-use App\Services\Integrations\NameSilo;
 use App\Services\Sites\SiteProvisioner;
 use App\Support\Settings;
 use BackedEnum;
@@ -17,6 +17,7 @@ use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -25,6 +26,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -32,6 +34,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 use UnitEnum;
 
@@ -83,6 +86,8 @@ class DomainResource extends Resource
                         'active' => 'success', 'pending' => 'warning', 'missing' => 'danger', default => 'gray',
                     })
                     ->description(fn (Domain $r) => $r->cf_status === 'pending' ? implode(' / ', $r->name_servers ?? []) : null),
+                TextColumn::make('registrarAccount.provider')->label('域名商')->placeholder('—')->toggleable()
+                    ->formatStateUsing(fn (Domain $r) => $r->registrarAccount?->label()),
                 TextColumn::make('site.name')->label('绑定网站')->placeholder('未绑定'),
                 TextColumn::make('cf_ssl_status')->label('SSL')->placeholder('—')->badge()->color('gray'),
                 TextColumn::make('gsc_status')->label('Search Console')->badge()->color(fn ($state) => match ($state) {
@@ -94,17 +99,22 @@ class DomainResource extends Resource
                 TernaryFilter::make('bound')->label('绑定网站')->trueLabel('已绑定')->falseLabel('未绑定')
                     ->queries(true: fn ($query) => $query->whereHas('site'), false: fn ($query) => $query->whereDoesntHave('site')),
                 SelectFilter::make('cf_status')->label('Cloudflare 状态')->options(self::CF_STATUS),
+                SelectFilter::make('registrar_account_id')->label('域名商账户')->options(fn () => RegistrarAccount::orderBy('id')->get()->mapWithKeys(fn ($a) => [$a->id => $a->label()])->all()),
             ])
             ->recordActions([
                 Action::make('dns')->label('解析')->icon(Heroicon::OutlinedListBullet)
                     ->url(fn (Domain $record) => self::getUrl('dns', ['record' => $record]))
                     ->visible(fn (Domain $record) => filled($record->cf_zone_id) && $record->cf_status !== 'missing'),
-                Action::make('namesiloNs')->label('NS 改到 Cloudflare')->icon(Heroicon::OutlinedArrowsRightLeft)
-                    ->visible(fn (Domain $record) => $record->cf_status === 'pending' && filled(Settings::get('namesilo_api_key')))
-                    ->requiresConfirmation()->modalDescription('在 NameSilo 把这个域名的 DNS 服务器改成 Cloudflare 分配的 NS。')
-                    ->action(function (Domain $record) {
+                Action::make('registrarNs')->label('NS 改到 Cloudflare')->icon(Heroicon::OutlinedArrowsRightLeft)
+                    ->visible(fn (Domain $record) => $record->cf_status === 'pending' && self::registrarAccounts())
+                    ->modalDescription('在域名商那里把这个域名的 DNS 服务器改成 Cloudflare 分配的 NS。')
+                    ->schema(fn (Domain $record) => [
+                        Select::make('account')->label('域名商账户')->options(self::registrarAccounts())->required()->native(false)
+                            ->default($record->registrar_account_id ?: array_key_first(self::registrarAccounts())),
+                    ])
+                    ->action(function (array $data, Domain $record) {
                         try {
-                            $res = app(DomainSync::class)->connectFromNameSilo($record->name);
+                            $res = app(DomainSync::class)->connectFromRegistrar($record->name, RegistrarAccount::findOrFail((int) $data['account']));
                             Notification::make()->success()->title($res['changed'] ? 'NS 已改为 '.implode(', ', (array) $res['domain']->name_servers) : 'NS 已经指向 Cloudflare，等待生效')->send();
                         } catch (Throwable $e) {
                             Notification::make()->danger()->title($e->getMessage())->persistent()->send();
@@ -140,58 +150,110 @@ class DomainResource extends Resource
             });
     }
 
-    /** NameSilo domains: add to Cloudflare, point the NS there, optionally connect them to the server. */
-    public static function nameSiloAction(): Action
+    /**
+     * Domains of a registrar account that are not yet active in Cloudflare (cached
+     * for 10 minutes: the modal re-renders on every click).
+     *
+     * @return array<string, string>
+     */
+    public static function registrarDomains(?int $accountId): array
     {
-        return Action::make('namesilo')->label('从 NameSilo 接入')->icon(Heroicon::OutlinedArrowsRightLeft)
-            ->modalDescription('选中的域名会添加到 Cloudflare，并在 NameSilo 把 DNS 服务器（NS）改成 Cloudflare 分配的 NS。NS 生效一般几分钟到几小时，生效前 Cloudflare 显示「待生效」。')
-            ->schema([
-                Select::make('domains')->label('NameSilo 账号里的域名')->multiple()->searchable()
-                    ->options(function () {
-                        try {
-                            $have = Domain::where('cf_status', 'active')->pluck('name')->flip();
+        $account = $accountId ? RegistrarAccount::find($accountId) : null;
+        if (! $account) {
+            return [];
+        }
+        try {
+            $names = Cache::remember(self::registrarCacheKey($account), 600, function () use ($account) {
+                $names = $account->registrar()->listDomains();
+                $account->update(['domain_count' => count($names), 'checked_at' => now(), 'last_error' => null]);
 
-                            return collect((new NameSilo)->listDomains())->reject(fn ($d) => isset($have[$d]))->mapWithKeys(fn ($d) => [$d => $d])->all();
-                        } catch (Throwable) {
-                            return [];
-                        }
-                    })
-                    ->helperText('已在 Cloudflare 生效的域名不列出。列表为空时检查全局配置里的 NameSilo API Key'),
+                return $names;
+            });
+        } catch (Throwable $e) {
+            $account->update(['checked_at' => now(), 'last_error' => $e->getMessage()]);
+
+            return [];
+        }
+        $have = Domain::where('cf_status', 'active')->pluck('name')->flip();
+
+        return collect($names)->reject(fn ($d) => isset($have[$d]))->sort()->mapWithKeys(fn ($d) => [$d => $d])->all();
+    }
+
+    /** Changes when the account's key changes, so a fixed key is read again at once. */
+    protected static function registrarCacheKey(RegistrarAccount $account): string
+    {
+        return 'registrar-domains:'.$account->id.':'.md5($account->provider.json_encode($account->credentials));
+    }
+
+    /** @return array<int, string> active accounts, id => label */
+    public static function registrarAccounts(): array
+    {
+        return RegistrarAccount::where('is_active', true)->orderBy('id')->get()->mapWithKeys(fn ($a) => [$a->id => $a->label()])->all();
+    }
+
+    /** Registrar domains: add to Cloudflare, point the NS there, optionally connect them to the server. */
+    public static function registrarAction(): Action
+    {
+        return Action::make('registrar')->label('从域名商接入')->icon(Heroicon::OutlinedArrowsRightLeft)
+            ->modalDescription('选中的域名会添加到 Cloudflare，并在域名商那里把 DNS 服务器（NS）改成 Cloudflare 分配的 NS。NS 生效一般几分钟到几小时，生效前显示「待修改 NS」，生效后自动签发证书。')
+            ->modalWidth('3xl')
+            ->schema([
+                Select::make('account')->label('域名商账户')->options(fn () => self::registrarAccounts())->required()->native(false)
+                    ->default(fn () => array_key_first(self::registrarAccounts()))
+                    ->live()
+                    ->afterStateUpdated(fn ($state, Set $set) => $set('domains', array_keys(self::registrarDomains((int) $state))))
+                    ->helperText(fn () => self::registrarAccounts() ? null : '还没有域名商账户，请先在「域名商账户」添加'),
+                CheckboxList::make('domains')->label('账户里的域名')
+                    ->options(fn (Get $get) => self::registrarDomains((int) $get('account')))
+                    ->default(fn () => array_keys(self::registrarDomains((int) array_key_first(self::registrarAccounts()))))
+                    ->bulkToggleable()->searchable()->columns(2)
+                    ->helperText(function (Get $get) {
+                        $account = RegistrarAccount::find((int) $get('account'));
+
+                        return $account?->last_error ? '读取失败：'.$account->last_error : '默认全选。已在 Cloudflare 生效的域名不列出。';
+                    }),
                 Textarea::make('more')->label('或直接填写（每行一个）')->rows(3),
                 Toggle::make('provision')->label('同时一键接入服务器')->default(true)
                     ->helperText('@ 和 www 解析到服务器（开启代理）、SSL Full (strict)、签发源站证书'),
             ])
             ->action(function (array $data) {
+                $account = RegistrarAccount::find((int) ($data['account'] ?? 0));
                 $names = collect((array) ($data['domains'] ?? []))->merge(preg_split('/[\s,]+/', (string) ($data['more'] ?? ''), -1, PREG_SPLIT_NO_EMPTY))
                     ->map(fn ($n) => Domain::normalize($n))->unique()->values();
-                if ($names->isEmpty()) {
-                    Notification::make()->warning()->title('没有选择域名')->send();
+                if (! $account || $names->isEmpty()) {
+                    Notification::make()->warning()->title($account ? '没有选择域名' : '请选择域名商账户')->send();
 
                     return;
                 }
-                $registrar = new NameSilo;
-                $ok = [];
-                $failed = [];
-                $connected = collect();
-                foreach ($names as $name) {
-                    try {
-                        $res = app(DomainSync::class)->connectFromNameSilo($name, $registrar);
-                        $ok[] = $name.($res['changed'] ? ' → NS 已改为 ' : ' （NS 已经是 ').implode(', ', (array) $res['domain']->name_servers).($res['changed'] ? '' : '）');
-                        $connected->push($res['domain']);
-                    } catch (Throwable $e) {
-                        $failed[] = "{$name}：{$e->getMessage()}";
-                    }
-                }
-                if ($ok) {
-                    Notification::make()->success()->title('已接入 '.count($ok).' 个')->body(implode("\n", $ok))->persistent()->send();
-                }
-                if ($failed) {
-                    Notification::make()->danger()->title(count($failed).' 个失败')->body(implode("\n", $failed))->persistent()->send();
-                }
-                if (($data['provision'] ?? false) && $connected->isNotEmpty()) {
-                    self::provision($connected);
-                }
+                self::connect($account, $names->all(), (bool) ($data['provision'] ?? false));
             });
+    }
+
+    /** @param  array<int, string>  $names */
+    protected static function connect(RegistrarAccount $account, array $names, bool $provision): void
+    {
+        $ok = [];
+        $failed = [];
+        $connected = collect();
+        foreach ($names as $name) {
+            try {
+                $res = app(DomainSync::class)->connectFromRegistrar($name, $account);
+                $ok[] = $name.($res['changed'] ? ' → NS 已改为 ' : ' （NS 已经是 ').implode(', ', (array) $res['domain']->name_servers).($res['changed'] ? '' : '）');
+                $connected->push($res['domain']);
+            } catch (Throwable $e) {
+                $failed[] = "{$name}：{$e->getMessage()}";
+            }
+        }
+        Cache::forget(self::registrarCacheKey($account));
+        if ($ok) {
+            Notification::make()->success()->title('已接入 '.count($ok).' 个')->body(implode("\n", $ok))->persistent()->send();
+        }
+        if ($failed) {
+            Notification::make()->danger()->title(count($failed).' 个失败')->body(implode("\n", $failed))->persistent()->send();
+        }
+        if ($provision && $connected->isNotEmpty()) {
+            self::provision($connected);
+        }
     }
 
     public static function addAction(): Action

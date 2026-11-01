@@ -3,12 +3,13 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Domain extends Model
 {
     protected $fillable = [
-        'name', 'ip', 'cf_zone_id', 'cf_status', 'name_servers', 'cf_synced_at', 'cf_proxied',
+        'name', 'registrar_account_id', 'ip', 'cf_zone_id', 'cf_status', 'name_servers', 'cf_synced_at', 'cf_proxied',
         'cf_ssl_status', 'gsc_status', 'gsc_verification_token', 'certificate_expires_at', 'last_error',
     ];
 
@@ -68,5 +69,10 @@ class Domain extends Model
             str_ends_with($host, $this->name) => $host,
             default => "{$host}.{$this->name}",
         };
+    }
+
+    public function registrarAccount(): BelongsTo
+    {
+        return $this->belongsTo(RegistrarAccount::class);
     }
 }

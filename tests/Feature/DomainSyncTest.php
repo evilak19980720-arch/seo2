@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Domain;
+use App\Models\RegistrarAccount;
 use App\Services\Domains\DomainSync;
 use App\Services\Integrations\Cloudflare;
+use App\Services\Registrars\NameSilo;
+use App\Services\Sites\SiteProvisioner;
 use App\Support\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -139,17 +142,19 @@ class DomainSyncTest extends TestCase
             },
             'www.namesilo.com/api/listDomains*' => Http::response('<namesilo><reply><code>300</code><detail>success</detail><domains><domain created="2026-01-01" expires="2027-01-01">novo.com</domain><domain>Outro.com</domain></domains></reply></namesilo>'),
         ]);
-        $registrar = new \App\Services\Integrations\NameSilo('key');
+        $account = RegistrarAccount::create(['provider' => 'namesilo', 'name' => 'NameSilo', 'credentials' => ['api_key' => 'key']]);
+        $registrar = $account->registrar();
         $this->assertSame(['novo.com', 'outro.com'], $registrar->listDomains(), 'names are read even with attributes');
 
-        $res = $this->sync('acc')->connectFromNameSilo('https://Novo.com/', $registrar);
+        $res = $this->sync('acc')->connectFromRegistrar('https://Novo.com/', $account);
+        $this->assertSame($account->id, $res['domain']->fresh()->registrar_account_id);
         $this->assertTrue($res['changed']);
         $this->assertSame(['z7', 'pending'], [$res['domain']->cf_zone_id, $res['domain']->cf_status]);
         $this->assertSame(['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'], $state['ns']);
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'changeNameServers') && $r['key'] === 'key' && $r['domain'] === 'novo.com');
 
         // Run again: the zone is reused and the NS are left alone.
-        $again = $this->sync('acc')->connectFromNameSilo('novo.com', $registrar);
+        $again = $this->sync('acc')->connectFromRegistrar('novo.com', $registrar);
         $this->assertFalse($again['changed']);
         Http::assertSentCount(6); // + one activation check after the NS change
     }
@@ -168,7 +173,7 @@ class DomainSyncTest extends TestCase
             'api.cloudflare.com/*' => Http::response(['success' => true, 'result' => []]),
         ]);
         $domain = Domain::create(['name' => 'espera.com', 'cf_zone_id' => 'z9', 'cf_status' => 'pending']);
-        $provisioner = app(\App\Services\Sites\SiteProvisioner::class);
+        $provisioner = app(SiteProvisioner::class);
 
         $log = $provisioner->cloudflare($domain);
         $this->assertStringContainsString('生效后自动签发', end($log));
@@ -189,6 +194,6 @@ class DomainSyncTest extends TestCase
     {
         Http::fake(['www.namesilo.com/*' => Http::response('<namesilo><reply><code>111</code><detail>Invalid IP</detail></reply></namesilo>')]);
         $this->expectExceptionMessage('白名单');
-        (new \App\Services\Integrations\NameSilo('key'))->listDomains();
+        (new NameSilo(['api_key' => 'key']))->listDomains();
     }
 }

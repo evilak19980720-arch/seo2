@@ -70,7 +70,6 @@ class Settings
             // Cloudflare
             'cloudflare_api_token' => null,
             'cloudflare_account_id' => null,
-            'namesilo_api_key' => null,
 
             // Object storage
             'oss_driver' => 's3',
