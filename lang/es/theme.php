@@ -102,6 +102,8 @@ return [
     'max_win' => 'Ganancia máxima',
     'paylines' => 'Líneas de pago',
     'reels' => 'Rodillos',
+    'rows' => 'Filas',
+    'release_year' => 'Año de lanzamiento',
     'min_bet' => 'Apuesta mínima',
     'max_bet' => 'Apuesta máxima',
     'release_date' => 'Lanzamiento',

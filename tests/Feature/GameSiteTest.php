@@ -574,4 +574,39 @@ class GameSiteTest extends TestCase
         $this->assertStringContainsString('data-lobby', $full);
         $this->assertStringNotContainsString('Seção overview', $full, 'with games the page is the game list');
     }
+
+    public function test_a_catalogue_file_imports_games_and_providers_that_sites_then_draw(): void
+    {
+        $img = imagecreatetruecolor(40, 30);
+        ob_start();
+        imagejpeg($img);
+        $jpeg = 'data:image/jpeg;base64,'.base64_encode(ob_get_clean());
+        $library = app(\App\Services\Sites\GameLibrary::class);
+        $count = $library->import(['source' => 'gambl.com',
+            'providers' => [['name' => 'Pragmatic Play', 'founded' => '2015', 'owner' => 'Tamaris (Gibraltar) Limited', 'games' => '627', 'logo' => $jpeg]],
+            'games' => [
+                ['title' => 'Gates of Olympus™', 'provider' => 'Pragmatic Play', 'themes' => ['宝石', '魔法'], 'features' => '免费旋转, 百搭符号', 'reels' => '6', 'rows' => '5', 'lines' => '100', 'rtp' => '96.5%', 'release_year' => '2021', 'cover' => $jpeg, 'screenshots' => [$jpeg, 'data:image/png;base64,bm90IGFuIGltYWdl']],
+                ['title' => 'x', 'provider' => 'Nobody'],
+            ]]);
+        $this->assertSame(['games' => 1, 'providers' => 1, 'pictures' => 3], $count, 'one picture stored per file, broken ones skipped');
+        $game = \App\Models\LibraryGame::firstWhere('key', 'gatesofolympus');
+        $this->assertSame(['Gates of Olympus', 'import', '96.5%', '6', '100', '2021', ['免费旋转', '百搭符号']], [$game->title, $game->source, $game->data['rtp'], $game->data['reels'], $game->data['paylines'], $game->data['release_year'], $game->data['mechanics']]);
+        $this->assertNotNull($game->image);
+        $this->assertCount(1, $game->data['images']);
+
+        // Collection never overwrites imported games.
+        $other = $this->gameSite(['domain' => 'other.test']);
+        $other->entries()->create(['collection' => 'game', 'slug' => 'gates-of-olympus', 'title' => 'Gates of Olympus', 'source' => 'ai', 'data' => ['rtp' => '90%']]);
+        $library->collect($other, $other->entries()->get());
+        $this->assertSame('96.5%', $game->fresh()->data['rtp']);
+
+        $site = $this->gameSite();
+        $added = $library->fill($site, 1);
+        $this->assertSame($game->image, $added[0]->image);
+        $this->assertSame('2021', $added[0]->params()['release_year']);
+        $providers = $library->fillProviders($site);
+        $this->assertSame(['Pragmatic Play', '2015'], [$providers[0]->title, $providers[0]->get('founded')]);
+        $this->assertNotNull($providers[0]->image);
+        $this->assertCount(0, $library->fillProviders($site), 'once');
+    }
 }

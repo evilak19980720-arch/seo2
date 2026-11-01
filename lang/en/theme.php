@@ -102,6 +102,8 @@ return [
     'max_win' => 'Max win',
     'paylines' => 'Paylines',
     'reels' => 'Reels',
+    'rows' => 'Rows',
+    'release_year' => 'Release year',
     'min_bet' => 'Min bet',
     'max_bet' => 'Max bet',
     'release_date' => 'Release date',

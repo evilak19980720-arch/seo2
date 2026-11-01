@@ -5,6 +5,8 @@ namespace App\Services\Sites;
 use App\Enums\PromptType;
 use App\Models\Entry;
 use App\Models\LibraryGame;
+use App\Models\LibraryProvider;
+use App\Support\Media;
 use App\Models\Site;
 use App\Services\Ai\AiManager;
 use Illuminate\Support\Collection;
@@ -23,7 +25,112 @@ class GameLibrary
     /** Game data fields shared between sites (no copy, no site tags). */
     public const SHARED = ['provider', 'series', 'themes', 'mechanics', 'types', 'theme_keys', 'devices', 'rtp', 'volatility', 'max_win', 'paylines', 'reels', 'min_bet', 'max_bet', 'release_date'];
 
+    /** Rows the admin added (by hand or by an import): later collection never changes them. */
+    public const PROTECTED = ['manual', 'import'];
+
     public function __construct(protected AiManager $ai, protected SiteDataGenerator $data) {}
+
+    /**
+     * Imports a catalogue file (games and providers with their pictures embedded as data URIs), e.g.
+     * the one the gambl.com collector writes. Known games are updated; pictures are stored once.
+     *
+     * @return array{games: int, providers: int, pictures: int}
+     */
+    public function import(array $file): array
+    {
+        $count = ['games' => 0, 'providers' => 0, 'pictures' => 0];
+        $picture = function (mixed $uri, string $name) use (&$count): ?string {
+            if (! is_string($uri) || ! preg_match('#^data:image/(jpe?g|png|webp|gif|avif);base64,(.+)$#s', $uri, $m)) {
+                return null;
+            }
+            $binary = base64_decode($m[2], true);
+            if ($binary === false || @getimagesizefromstring($binary) === false) {
+                return null;
+            }
+            $path = 'library/'.Str::limit(Str::slug($name), 60, '').'-'.substr(md5($binary), 0, 10).'.'.($m[1] === 'jpeg' ? 'jpg' : $m[1]);
+            if (! Media::exists($path) && ! Media::put($path, $binary)) {
+                return null;
+            }
+            $count['pictures']++;
+
+            return $path;
+        };
+        $text = fn ($v, int $max = 120) => is_scalar($v) ? Str::limit(trim(strip_tags(str_replace(['™', '®'], '', (string) $v))), $max, '') : '';
+        $list = fn ($v) => array_values(array_filter(array_map(fn ($x) => is_scalar($x) ? Str::limit(trim((string) $x), 40, '') : '', is_array($v) ? $v : preg_split('/[,，、]/u', (string) $v)), 'strlen'));
+
+        foreach (array_filter((array) ($file['providers'] ?? []), 'is_array') as $item) {
+            $name = $text($item['name'] ?? '', 80);
+            $key = LibraryGame::keyFor($name);
+            if (mb_strlen($key) < 2) {
+                continue;
+            }
+            $row = LibraryProvider::firstOrNew(['key' => $key]);
+            $data = array_filter(['founded' => preg_match('/\b(19|20)\d{2}\b/', (string) ($item['founded'] ?? ''), $y) ? $y[0] : null, 'owner' => $text($item['owner'] ?? '', 120) ?: null,
+                'games' => is_numeric($item['games'] ?? null) ? (int) $item['games'] : null, 'source' => $text($file['source'] ?? '', 60) ?: null]);
+            $row->fill(['name' => $name, 'logo' => $picture($item['logo'] ?? null, $name.'-logo') ?? $row->logo, 'data' => $data + (array) $row->data, 'source' => 'import'])->save();
+            $count['providers']++;
+        }
+
+        foreach (array_filter((array) ($file['games'] ?? []), 'is_array') as $item) {
+            $title = $text($item['title'] ?? '');
+            $key = LibraryGame::keyFor($title);
+            if (mb_strlen($key) < 3) {
+                continue;
+            }
+            $shots = array_values(array_filter(array_map(fn ($uri) => $picture($uri, $title.'-shot'), array_slice((array) ($item['screenshots'] ?? []), 0, 4))));
+            $data = array_filter([
+                'provider' => $text($item['provider'] ?? '', 80) ?: null,
+                'rtp' => filled($item['rtp'] ?? null) ? SiteDataGenerator::gameFigure('rtp', (string) $item['rtp']) : null,
+                'reels' => filled($item['reels'] ?? null) ? SiteDataGenerator::gameFigure('reels', (string) $item['reels']) : null,
+                'paylines' => filled($item['lines'] ?? null) ? SiteDataGenerator::gameFigure('paylines', (string) $item['lines']) : null,
+                'rows' => is_numeric($item['rows'] ?? null) ? (string) (int) $item['rows'] : null,
+                'themes' => $list($item['themes'] ?? []) ?: null,
+                'mechanics' => $list($item['features'] ?? []) ?: null,
+                'release_year' => preg_match('/\b(19|20)\d{2}\b/', (string) ($item['release_year'] ?? ''), $y) ? $y[0] : null,
+                'plays' => $text($item['plays'] ?? '', 20) ?: null,
+                // Background for the copy writer (any language); never shown as it is.
+                'description' => $text($item['description'] ?? '', 1500) ?: null,
+                'images' => $shots ?: null,
+            ], fn ($v) => filled($v));
+            $row = LibraryGame::firstOrNew(['key' => $key]);
+            $row->fill(['title' => $title, 'provider' => $data['provider'] ?? $row->provider, 'data' => $data + (array) $row->data,
+                'image' => $picture($item['cover'] ?? null, $title) ?? $row->image, 'source' => 'import', 'is_active' => $row->exists ? $row->is_active : true])->save();
+            $count['games']++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Provider entries for the providers of a site's games that the site lacks (name, logo, founded
+     * year from the library), when the site has a provider collection.
+     *
+     * @return Collection<int, Entry>
+     */
+    public function fillProviders(Site $site): Collection
+    {
+        if (! SiteStructure::owner($site->typeConfig(), 'provider')) {
+            return collect();
+        }
+        $have = $site->entries()->where('collection', 'provider')->pluck('title')->map(fn ($t) => LibraryGame::keyFor($t))->flip();
+        $names = $site->entries()->where('collection', 'game')->get()->map(fn ($g) => $g->get('provider'))->filter(fn ($p) => is_string($p) && trim($p) !== '')->unique(fn ($p) => LibraryGame::keyFor($p));
+        $added = collect();
+        foreach ($names->values() as $i => $name) {
+            $key = LibraryGame::keyFor($name);
+            $slug = Str::limit(Str::slug($name), 100, '');
+            if (isset($have[$key]) || $slug === '' || $site->entries()->where('collection', 'provider')->where('slug', $slug)->exists()) {
+                continue;
+            }
+            $known = LibraryProvider::firstWhere('key', $key);
+            $added->push($site->entries()->create([
+                'collection' => 'provider', 'slug' => $slug, 'title' => $known->name ?? $name, 'summary' => null,
+                'data' => array_filter(['founded' => $known->data['founded'] ?? null]), 'image' => $known?->logo,
+                'sort' => 100 + $i, 'source' => 'library',
+            ]));
+        }
+
+        return $added;
+    }
 
     /** Adds a site's games to the library; known games only get the fields and cover they lack. Manual ones are left as they are. */
     public function collect(Site $site, Collection $games): int
@@ -43,7 +150,7 @@ class GameLibrary
 
                 continue;
             }
-            if ($row->source === 'manual') {
+            if (in_array($row->source, self::PROTECTED, true)) {
                 continue;
             }
             $data = (array) $row->data;

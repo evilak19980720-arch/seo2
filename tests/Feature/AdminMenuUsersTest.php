@@ -111,4 +111,12 @@ class AdminMenuUsersTest extends TestCase
         Livewire::test(\App\Filament\Resources\LibraryGames\Pages\EditLibraryGame::class, ['record' => $aviator->id])
             ->fillForm(['title' => 'FORTUNE TIGER'])->call('save')->assertHasFormErrors(['title']);
     }
+
+    public function test_provider_library_lists_and_adds_providers(): void
+    {
+        \App\Models\LibraryProvider::create(['key' => 'pgsoft', 'name' => 'PG Soft', 'data' => ['founded' => '2015'], 'source' => 'import']);
+        Livewire::test(\App\Filament\Resources\LibraryProviders\Pages\ManageLibraryProviders::class)->assertSee('PG Soft')
+            ->callAction('create', ['name' => 'JILI'])->assertHasNoActionErrors();
+        $this->assertSame('manual', \App\Models\LibraryProvider::firstWhere('key', 'jili')?->source);
+    }
 }

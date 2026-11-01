@@ -193,9 +193,10 @@ class SiteDataGenerator
             return collect();
         }
         $added = $library->fill($site, (int) config('game_site.target_games', 24) - $count);
-        $this->notes[] = '参考网站游戏不足（'.$count.' 款），从游戏库 / AI 补充 '.$added->count().' 款';
+        $providers = $library->fillProviders($site);
+        $this->notes[] = '参考网站游戏不足（'.$count.' 款），从游戏库 / AI 补充 '.$added->count().' 款'.($providers->isNotEmpty() ? '，厂商 '.$providers->count().' 家' : '');
 
-        return $added;
+        return $added->merge($providers);
     }
 
     /** @return Collection<int, Entry> */
@@ -452,7 +453,7 @@ class SiteDataGenerator
                 'data' => $entry->data ?: null,
                 'sections' => collect($definitions[$entry->collection]['sections'] ?? [])->mapWithKeys(fn ($s) => [$s['key'] => $s['topic'].(empty($s['source']) ? '' : ' [sources only]')])->all(),
                 // Missing game details are written with the copy: what is known about the game, else the best reading of it.
-                'missing_data' => $entry->collection === 'game' ? (array_values(array_filter(self::GAME_DETAILS, fn ($f) => blank($entry->get($f)))) ?: null) : null,
+                'missing_data' => $entry->collection === 'game' ? (array_values(array_filter(self::GAME_DETAILS, fn ($f) => blank($entry->get($f)) && ! ($f === 'release_date' && filled($entry->get('release_year'))))) ?: null) : null,
                 'feedback' => $words !== null ? 'The first answer was too thin ('.($words[$entry->slug] ?? 0).' words). Write every section you can support, 80-220 words each, using the reference text, the item data and the brand profile for real details; at least '.SeoRules::THIN_WORDS.' words in all.' : null,
             ]);
             $reference .= self::mentions($pages, $entry->title);

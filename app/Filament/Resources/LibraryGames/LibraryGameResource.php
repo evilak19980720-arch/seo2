@@ -39,7 +39,7 @@ class LibraryGameResource extends Resource
 
     protected static ?string $pluralModelLabel = '游戏库';
 
-    public const SOURCES = ['reference' => '参考网站采集', 'ai' => 'AI 补充', 'manual' => '手动添加'];
+    public const SOURCES = ['reference' => '参考网站采集', 'ai' => 'AI 补充', 'manual' => '手动添加', 'import' => 'JSON 导入'];
 
     public static function form(Schema $schema): Schema
     {

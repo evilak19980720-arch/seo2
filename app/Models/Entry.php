@@ -21,7 +21,7 @@ class Entry extends Model
     public const COLLECTIONS = ['game', 'provider', 'promotion', 'event', 'notice', 'news'];
 
     /** Game parameters shown in the detail table, when known. */
-    public const PARAMS = ['rtp', 'volatility', 'max_win', 'paylines', 'reels', 'min_bet', 'max_bet', 'release_date'];
+    public const PARAMS = ['rtp', 'volatility', 'max_win', 'paylines', 'reels', 'rows', 'min_bet', 'max_bet', 'release_date', 'release_year'];
 
     protected $fillable = ['site_id', 'collection', 'slug', 'title', 'summary', 'image', 'data', 'sections', 'sort', 'source'];
 
