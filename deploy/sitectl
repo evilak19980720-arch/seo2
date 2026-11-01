@@ -80,6 +80,7 @@ cmd_update() {
   find "$APP_DIR" -path "$APP_DIR/storage" -prune -o -exec chown "$APP_USER:$APP_USER" {} +
   chmod 755 "$APP_DIR/deploy/sitectl"
   artisan migrate --force
+  artisan db:seed --class=GameLibrarySeeder --force   # 游戏库为空时导入默认游戏和厂商
   artisan optimize:clear >/dev/null
   artisan tinker --execute='App\Services\Render\StaticSiteBuilder::publishSharedAssets();' >/dev/null
   artisan app:server-config nginx > /tmp/site-network.nginx

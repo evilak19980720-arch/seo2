@@ -8,6 +8,7 @@ use App\Filament\Resources\Sites\RelationManagers\ReferenceItemsRelationManager;
 use App\Models\GenerationTask;
 use App\Models\GoneUrl;
 use App\Models\LibraryGame;
+use App\Models\LibraryProvider;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\Render\MediaPublisher;
@@ -19,6 +20,7 @@ use App\Services\Sites\SiteGenerator;
 use App\Services\Sites\SiteStructure;
 use App\Services\Theme\DesignConfigValidator;
 use App\Support\Media;
+use Database\Seeders\GameLibrarySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Lang;
@@ -613,6 +615,64 @@ class GameSiteTest extends TestCase
         $this->assertSame(['Pragmatic Play', '2015'], [$providers[0]->title, $providers[0]->get('founded')]);
         $this->assertNotNull($providers[0]->image);
         $this->assertCount(0, $library->fillProviders($site), 'once');
+    }
+
+    public function test_a_fresh_install_seeds_the_shipped_game_library_once(): void
+    {
+        $file = sys_get_temp_dir().'/game-library-'.uniqid().'.json.gz';
+        file_put_contents($file, gzencode(json_encode(['source' => 'gambl.com',
+            'providers' => [['name' => 'Pragmatic Play', 'founded' => '2015']],
+            'games' => [['title' => 'Sweet Bonanza', 'provider' => 'Pragmatic Play', 'rtp' => '96.48%']]])));
+        GameLibrarySeeder::$path = $file;
+
+        try {
+            $this->seed(GameLibrarySeeder::class);
+            $this->assertSame(['Sweet Bonanza'], LibraryGame::pluck('title')->all());
+            $this->assertSame(['Pragmatic Play'], LibraryProvider::pluck('name')->all());
+
+            LibraryGame::first()->update(['title' => 'Sweet Bonanza (edited)']);
+            $this->seed(GameLibrarySeeder::class);
+            $this->assertSame(['Sweet Bonanza (edited)'], LibraryGame::pluck('title')->all(), 're-seeding leaves an existing library alone');
+        } finally {
+            GameLibrarySeeder::$path = '';
+            unlink($file);
+        }
+    }
+
+    public function test_the_game_library_exports_to_a_file_that_imports_back(): void
+    {
+        $img = imagecreatetruecolor(1600, 900);
+        ob_start();
+        imagejpeg($img);
+        $jpeg = 'data:image/jpeg;base64,'.base64_encode(ob_get_clean());
+        $library = app(GameLibrary::class);
+        $library->import(['providers' => [['name' => 'JILI', 'founded' => '2018', 'logo' => $jpeg]],
+            'games' => [['title' => 'Fortune Gems', 'provider' => 'JILI', 'rtp' => '97%', 'themes' => ['宝石'], 'cover' => $jpeg, 'screenshots' => [$jpeg]]]]);
+        LibraryGame::first()->update(['data' => LibraryGame::first()->data + ['volatility' => '中', 'i18n' => ['pt' => ['themes' => ['Gemas']]]]]);
+
+        $file = sys_get_temp_dir().'/export-'.uniqid().'.json.gz';
+        $this->artisan('games:export', ['file' => $file])->assertSuccessful();
+        $json = json_decode(gzdecode(file_get_contents($file)), true);
+        unlink($file);
+        $this->assertStringStartsWith('data:image/webp;base64,', $json['games'][0]['cover']);
+        $this->assertSame(720, getimagesizefromstring(base64_decode(substr($json['games'][0]['cover'], 23)))[0], 'scaled down');
+
+        LibraryGame::query()->delete();
+        LibraryProvider::query()->delete();
+        $this->assertSame(['games' => 1, 'providers' => 1, 'pictures' => 3], $library->import($json));
+        $game = LibraryGame::first();
+        $this->assertSame(['97%', ['宝石'], '中', ['Gemas']], [$game->data['rtp'], $game->data['themes'], $game->data['volatility'], $game->data['i18n']['pt']['themes']]);
+        $this->assertNotNull($game->image);
+        $this->assertSame('2018', LibraryProvider::first()->data['founded']);
+
+        // --paths keeps the pictures where they are (a shared OSS bucket).
+        $this->artisan('games:export', ['file' => $file, '--paths' => true])->assertSuccessful();
+        $json = json_decode(gzdecode(file_get_contents($file)), true);
+        unlink($file);
+        $this->assertSame($game->image, $json['games'][0]['cover']);
+        LibraryGame::query()->delete();
+        $library->import($json);
+        $this->assertSame($game->image, LibraryGame::first()->image);
     }
 
     public function test_by_default_the_game_list_is_drawn_from_the_library_and_reference_games_only_join_it(): void

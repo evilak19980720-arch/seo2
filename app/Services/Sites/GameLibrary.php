@@ -44,6 +44,12 @@ class GameLibrary
     {
         $count = ['games' => 0, 'providers' => 0, 'pictures' => 0];
         $picture = function (mixed $uri, string $name) use (&$count): ?string {
+            // games:export --paths: pictures already in the shared OSS bucket, kept by path.
+            if (is_string($uri) && preg_match('#^library/[\w.-]+\.(jpe?g|png|webp|gif|avif)$#', $uri)) {
+                $count['pictures']++;
+
+                return $uri;
+            }
             if (! is_string($uri) || ! preg_match('#^data:image/(jpe?g|png|webp|gif|avif);base64,(.+)$#s', $uri, $m)) {
                 return null;
             }
@@ -96,6 +102,8 @@ class GameLibrary
                 'description' => $text($item['description'] ?? '', 1500) ?: null,
                 'images' => $shots ?: null,
             ], fn ($v) => filled($v));
+            // games:export files carry the stored data too (parameters, words, cached translations).
+            $data += array_intersect_key((array) ($item['data'] ?? []), array_flip([...self::SHARED, ...self::TEXT_FIELDS, 'i18n', 'description', 'plays', 'release_year', 'rows']));
             $row = LibraryGame::firstOrNew(['key' => $key]);
             $row->fill(['title' => $title, 'provider' => $data['provider'] ?? $row->provider, 'data' => $data + (array) $row->data,
                 'image' => $picture($item['cover'] ?? null, $title) ?? $row->image, 'source' => 'import', 'is_active' => $row->exists ? $row->is_active : true])->save();
