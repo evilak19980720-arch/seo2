@@ -14,6 +14,8 @@ class ImportGameLibraryCommand extends Command
 
     public function handle(GameLibrary $library): int
     {
+        // An 80-100 MB file with its pictures embedded needs several times its size while decoded.
+        @ini_set('memory_limit', '2048M');
         $path = (string) $this->argument('file');
         $json = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
         if (! is_array($json)) {

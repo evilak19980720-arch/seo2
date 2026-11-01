@@ -28,6 +28,7 @@ class ListLibraryGames extends ListRecords
                         ->helperText('采集脚本生成的 library.json（游戏、厂商和图片都在里面）。超过 100 MB 时把文件传到服务器后运行：php artisan games:import 文件路径'),
                 ])
                 ->action(function (array $data) {
+                    @ini_set('memory_limit', '2048M');
                     $path = Storage::disk('local')->path((string) $data['file']);
                     $json = json_decode((string) @file_get_contents($path), true);
                     Storage::disk('local')->delete((string) $data['file']);
