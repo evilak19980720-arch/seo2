@@ -151,7 +151,38 @@ class DomainSyncTest extends TestCase
         // Run again: the zone is reused and the NS are left alone.
         $again = $this->sync('acc')->connectFromNameSilo('novo.com', $registrar);
         $this->assertFalse($again['changed']);
-        Http::assertSentCount(5);
+        Http::assertSentCount(6); // + one activation check after the NS change
+    }
+
+    public function test_pending_zones_get_their_certificate_once_active(): void
+    {
+        Settings::setMany(['cloudflare_api_token' => 't', 'server_ip' => '203.0.113.7']);
+        config(['platform.certs_path' => $this->tmp.'/certs']);
+        $status = 'pending';
+        Http::fake([
+            'api.cloudflare.com/client/v4/zones/*/dns_records*' => fn (Request $r) => Http::response(['success' => true, 'result' => $r->method() === 'GET' ? [] : ['id' => 'r1']]),
+            'api.cloudflare.com/client/v4/certificates' => Http::response(['success' => true, 'result' => ['certificate' => 'CERT', 'expires_on' => '2041-10-25 16:44:00 +0000 UTC']]),
+            'api.cloudflare.com/client/v4/zones/z9' => function () use (&$status) {
+                return Http::response(['success' => true, 'result' => ['id' => 'z9', 'name' => 'espera.com', 'status' => $status, 'name_servers' => ['a.ns.cloudflare.com', 'b.ns.cloudflare.com']]]);
+            },
+            'api.cloudflare.com/*' => Http::response(['success' => true, 'result' => []]),
+        ]);
+        $domain = Domain::create(['name' => 'espera.com', 'cf_zone_id' => 'z9', 'cf_status' => 'pending']);
+        $provisioner = app(\App\Services\Sites\SiteProvisioner::class);
+
+        $log = $provisioner->cloudflare($domain);
+        $this->assertStringContainsString('生效后自动签发', end($log));
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/certificates'));
+        $this->assertTrue($domain->fresh()->cf_proxied);
+        $this->assertNull($domain->fresh()->last_error);
+
+        $this->assertSame([], app(DomainSync::class)->activatePending($provisioner), 'still pending: nothing to do');
+        $status = 'active';
+        app(DomainSync::class)->activatePending($provisioner);
+        $fresh = $domain->fresh();
+        $this->assertSame('active', $fresh->cf_status);
+        $this->assertSame(2041, $fresh->certificate_expires_at->year);
+        $this->assertFileExists($this->tmp.'/certs/espera.com.pem');
     }
 
     public function test_namesilo_errors_are_explained(): void

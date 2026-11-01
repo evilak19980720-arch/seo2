@@ -11,9 +11,11 @@ use App\Models\Domain;
 use App\Models\Site;
 use App\Services\Content\ArticlePipeline;
 use App\Services\Content\PublishScheduler;
+use App\Services\Domains\DomainSync;
 use App\Services\Integrations\Analytics;
 use App\Services\Integrations\GoogleAuth;
 use App\Services\Render\StaticSiteBuilder;
+use App\Services\Sites\SiteProvisioner;
 use App\Services\Stats\ContentHealth;
 use App\Services\Stats\CrawlerLogParser;
 use App\Services\Stats\SearchConsoleSync;
@@ -105,6 +107,12 @@ Artisan::command('alerts:check', function () {
     }
 })->purpose('Certificate and AI budget alerts');
 
+Artisan::command('domains:activate', function (DomainSync $sync, SiteProvisioner $provisioner) {
+    foreach ($sync->activatePending($provisioner) as $line) {
+        $this->line($line);
+    }
+})->purpose('Check zones waiting for their name servers and finish setup once active');
+
 Artisan::command('sites:rebuild {domain?}', function (StaticSiteBuilder $builder, ?string $domain = null) {
     $sites = Site::with(['domain', 'brandProfile'])->whereIn('status', [SiteStatus::Live->value, SiteStatus::Preview->value, SiteStatus::Paused->value])
         ->when($domain, fn ($q) => $q->whereHas('domain', fn ($d) => $d->where('name', Domain::normalize($domain))))->get();
@@ -120,6 +128,7 @@ Schedule::command('stats:search-console --index')->dailyAt('05:30')->withoutOver
 Schedule::command('stats:search-console --keywords')->weeklyOn(1, '06:30')->withoutOverlapping();
 Schedule::command('stats:analytics')->dailyAt('06:00');
 Schedule::command('content:health')->dailyAt('07:00')->withoutOverlapping();
+Schedule::command('domains:activate')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('stats:crawlers')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('alerts:check')->dailyAt('08:00');
 Schedule::command('model:prune', ['--model' => [ArticleTask::class]])->dailyAt('04:00');

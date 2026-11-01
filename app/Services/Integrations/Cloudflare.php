@@ -98,6 +98,20 @@ class Cloudflare
         return ['id' => $zone['id'], 'name' => $zone['name'], 'status' => $zone['status'], 'name_servers' => $zone['name_servers'] ?? []];
     }
 
+    /** @return array{id: string, name: string, status: string, name_servers: array<int, string>} */
+    public function zone(string $zoneId): array
+    {
+        $zone = $this->call('GET', "/zones/{$zoneId}")['result'];
+
+        return ['id' => $zone['id'], 'name' => $zone['name'], 'status' => $zone['status'], 'name_servers' => $zone['name_servers'] ?? []];
+    }
+
+    /** Ask Cloudflare to re-check a pending zone's name servers now (rate-limited by Cloudflare; errors are harmless). */
+    public function activationCheck(string $zoneId): void
+    {
+        $this->call('PUT', "/zones/{$zoneId}/activation_check");
+    }
+
     public function deleteZone(string $zoneId): void
     {
         $this->call('DELETE', "/zones/{$zoneId}");

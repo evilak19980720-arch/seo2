@@ -88,8 +88,26 @@ class SiteProvisioner
         $this->cf->setting($zoneId, 'min_tls_version', '1.2');
         $log = ["Cloudflare: zone {$zoneId}, A {$ip} (proxied), SSL Full (strict)"];
 
+        // Origin CA only issues certificates for active zones: a zone waiting for its
+        // name servers gets DNS and SSL settings now, the certificate once it turns
+        // active (domains:activate checks every 10 minutes).
+        $status = $domain->cf_status;
+        if ($status === 'pending' || $status === 'initializing') {
+            try {
+                $status = $this->cf->zone($zoneId)['status'];
+            } catch (\Throwable) {
+            }
+        }
         $certFile = rtrim(config('platform.certs_path'), '/')."/{$domain->name}.pem";
         $expires = $domain->certificate_expires_at;
+        if ($status && $status !== 'active' && ! is_file($certFile)) {
+            $domain->update([
+                'cf_zone_id' => $zoneId, 'cf_status' => $status, 'cf_proxied' => true, 'cf_ssl_status' => 'strict', 'ip' => $ip, 'last_error' => null,
+            ]);
+            $log[] = '域名在 Cloudflare 还未生效（NS 未切换完成），生效后自动签发 Origin CA 证书';
+
+            return $log;
+        }
         if (! is_file($certFile)) {
             // Check before issuing so a permission problem doesn't waste a certificate.
             $dir = dirname($certFile);
@@ -106,7 +124,7 @@ class SiteProvisioner
         }
 
         $domain->update([
-            'cf_zone_id' => $zoneId, 'cf_proxied' => true, 'cf_ssl_status' => 'strict', 'ip' => $ip,
+            'cf_zone_id' => $zoneId, 'cf_status' => $status ?: $domain->cf_status, 'cf_proxied' => true, 'cf_ssl_status' => 'strict', 'ip' => $ip,
             'certificate_expires_at' => $expires, 'last_error' => null,
         ]);
 

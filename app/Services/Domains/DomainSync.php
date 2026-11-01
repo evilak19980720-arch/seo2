@@ -6,6 +6,7 @@ use App\Models\Domain;
 use App\Services\Integrations\Cloudflare;
 use App\Services\Integrations\IntegrationException;
 use App\Services\Integrations\NameSilo;
+use App\Services\Sites\SiteProvisioner;
 use Illuminate\Support\Facades\DB;
 
 /** Mirrors the Cloudflare zone list into the domains table. */
@@ -79,8 +80,39 @@ class DomainSync
             return ['domain' => $domain, 'changed' => false];
         }
         $registrar->changeNameServers($name, $target);
+        try {
+            $this->cf->activationCheck($domain->cf_zone_id);
+        } catch (\Throwable) {
+            // Cloudflare checks on its own schedule anyway.
+        }
 
         return ['domain' => $domain, 'changed' => true];
+    }
+
+    /**
+     * Refresh zones still waiting for their name servers; once a zone is active,
+     * finish its server setup (Origin CA certificate) if it was provisioned before.
+     *
+     * @return array<int, string> log lines
+     */
+    public function activatePending(SiteProvisioner $provisioner): array
+    {
+        $log = [];
+        foreach (Domain::whereIn('cf_status', ['pending', 'initializing'])->whereNotNull('cf_zone_id')->get() as $domain) {
+            try {
+                $zone = $this->cf->zone($domain->cf_zone_id);
+                $domain->update(self::attributes($zone));
+                if ($zone['status'] === 'active' && $domain->cf_proxied) {
+                    $provisioner->cloudflare($domain);
+                    $log[] = "{$domain->name}: 已生效，证书已签发";
+                }
+            } catch (\Throwable $e) {
+                $domain->recordError($e->getMessage());
+                $log[] = "{$domain->name}: {$e->getMessage()}";
+            }
+        }
+
+        return $log;
     }
 
     /** Remove locally; optionally delete the zone in Cloudflare too. Bound domains are refused. */
