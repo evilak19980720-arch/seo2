@@ -13,6 +13,7 @@ class ListDomains extends ListRecords
     {
         return [
             DomainResource::syncAction(),
+            DomainResource::nameSiloAction(),
             DomainResource::addAction(),
         ];
     }

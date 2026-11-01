@@ -4,6 +4,8 @@ namespace App\Services\Domains;
 
 use App\Models\Domain;
 use App\Services\Integrations\Cloudflare;
+use App\Services\Integrations\IntegrationException;
+use App\Services\Integrations\NameSilo;
 use Illuminate\Support\Facades\DB;
 
 /** Mirrors the Cloudflare zone list into the domains table. */
@@ -44,6 +46,41 @@ class DomainSync
         }
 
         return Domain::updateOrCreate(['name' => $name], self::attributes($this->cf->createZone($name)));
+    }
+
+    /**
+     * One step for a domain registered at NameSilo: add it to Cloudflare (or reuse its zone when it is
+     * already there), then point its name servers at NameSilo to the zone's Cloudflare name servers.
+     *
+     * @return array{domain: Domain, changed: bool} changed = false when the NS already pointed there
+     */
+    public function connectFromNameSilo(string $name, ?NameSilo $registrar = null): array
+    {
+        $registrar ??= new NameSilo;
+        $name = Domain::normalize($name);
+        if (! preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $name)) {
+            throw new \InvalidArgumentException("域名格式不正确：{$name}");
+        }
+        $domain = Domain::firstWhere('name', $name);
+        if (! $domain?->cf_zone_id || $domain->cf_status === 'missing' || count((array) $domain->name_servers) < 2) {
+            try {
+                $zone = $this->cf->createZone($name);
+            } catch (IntegrationException $e) {
+                // Already in this Cloudflare account: use its zone.
+                $zone = collect($this->cf->listZones())->first(fn ($z) => Domain::normalize($z['name']) === $name) ?? throw $e;
+            }
+            $domain = Domain::updateOrCreate(['name' => $name], self::attributes($zone));
+        }
+        $target = array_map('strtolower', (array) $domain->name_servers);
+        $current = $registrar->nameServers($name);
+        sort($target);
+        sort($current);
+        if ($current === $target) {
+            return ['domain' => $domain, 'changed' => false];
+        }
+        $registrar->changeNameServers($name, $target);
+
+        return ['domain' => $domain, 'changed' => true];
     }
 
     /** Remove locally; optionally delete the zone in Cloudflare too. Bound domains are refused. */

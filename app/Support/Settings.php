@@ -20,7 +20,7 @@ class Settings
 
     /** Keys whose values are encrypted at rest. */
     public const SECRET_KEYS = [
-        'cloudflare_api_token', 'oss_secret', 'gsc_service_account', 'bing_api_key',
+        'cloudflare_api_token', 'oss_secret', 'gsc_service_account', 'bing_api_key', 'namesilo_api_key',
     ];
 
     public static function defaults(): array
@@ -70,6 +70,7 @@ class Settings
             // Cloudflare
             'cloudflare_api_token' => null,
             'cloudflare_account_id' => null,
+            'namesilo_api_key' => null,
 
             // Object storage
             'oss_driver' => 's3',

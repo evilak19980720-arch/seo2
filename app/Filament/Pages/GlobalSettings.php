@@ -120,6 +120,10 @@ class GlobalSettings extends Page
                     TextInput::make('cloudflare_account_id')->label('Account ID')->helperText('自动添加新 Zone 时需要'),
                     Text::make('所需权限：Zone · DNS · Edit；Zone · SSL and Certificates · Edit；Zone · Cache Purge · Purge；Zone · Zone Settings · Edit；（自动添加域名）Zone · Zone · Edit。另请在 Cloudflare 安全设置中放行已验证的搜索引擎爬虫（Verified Bots）。'),
                 ]),
+                Tab::make('NameSilo')->schema([
+                    TextInput::make('namesilo_api_key')->label('API Key')->password()->revealable()->helperText($secretHint('namesilo_api_key')),
+                    Text::make('在 NameSilo 后台 Account → API Manager 生成 API Key。若勾选了只允许指定 IP，请把本服务器的公网 IP 加进去。填好后在「域名管理」可一键把 NameSilo 的域名加到 Cloudflare 并改好 NS。'),
+                ]),
                 Tab::make('对象存储')->schema([
                     Select::make('oss_driver')->label('类型')->options(['s3' => 'Amazon S3 / 兼容', 'oss' => '阿里云 OSS']),
                     Fieldset::make('凭据')->columns(2)->schema([
@@ -159,6 +163,7 @@ class GlobalSettings extends Page
                         Action::make('save')->label('保存')->submit('save'),
                         Action::make('testCloudflare')->label('测试 Cloudflare')->color('gray')->action(fn () => $this->test('cloudflare')),
                         Action::make('testGoogle')->label('测试 Google')->color('gray')->action(fn () => $this->test('google')),
+                        Action::make('testNameSilo')->label('测试 NameSilo')->color('gray')->action(fn () => $this->test('namesilo')),
                         Action::make('testOss')->label('测试对象存储')->color('gray')->action(fn () => $this->test('oss')),
                     ]),
                 ]),
@@ -194,6 +199,7 @@ class GlobalSettings extends Page
             $result = match ($service) {
                 'cloudflare' => 'Token '.(new Cloudflare)->verifyToken(),
                 'oss' => $this->testOss(),
+                'namesilo' => 'NameSilo 连接正常，账号里有 '.count((new \App\Services\Integrations\NameSilo)->listDomains()).' 个域名',
                 default => '获取 token 成功（'.strlen(GoogleAuth::token()).' 字符）',
             };
             Notification::make()->success()->title($result)->send();

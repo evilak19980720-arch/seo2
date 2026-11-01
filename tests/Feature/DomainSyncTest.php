@@ -121,4 +121,43 @@ class DomainSyncTest extends TestCase
         $this->assertSame('boom', $fresh->last_error);
         $this->assertNull($fresh->ip);
     }
+
+    public function test_namesilo_domains_are_added_to_cloudflare_and_pointed_there(): void
+    {
+        $nsXml = fn (array $ns) => '<?xml version="1.0"?><namesilo><request><operation>getDomainInfo</operation></request><reply><code>300</code><detail>success</detail><nameservers>'
+            .implode('', array_map(fn ($n, $i) => '<nameserver position="'.($i + 1).'">'.$n.'</nameserver>', $ns, array_keys($ns))).'</nameservers></reply></namesilo>';
+        $state = ['ns' => ['NS1.DNSOWL.COM', 'ns2.dnsowl.com']];
+        Http::fake([
+            'api.cloudflare.com/*' => Http::response(['success' => true, 'result' => ['id' => 'z7', 'name' => 'novo.com', 'status' => 'pending', 'name_servers' => ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com']]]),
+            'www.namesilo.com/api/getDomainInfo*' => function () use (&$state, $nsXml) {
+                return Http::response($nsXml($state['ns']));
+            },
+            'www.namesilo.com/api/changeNameServers*' => function (Request $r) use (&$state) {
+                $state['ns'] = [$r['ns1'], $r['ns2']];
+
+                return Http::response('<namesilo><reply><code>300</code><detail>success</detail></reply></namesilo>');
+            },
+            'www.namesilo.com/api/listDomains*' => Http::response('<namesilo><reply><code>300</code><detail>success</detail><domains><domain created="2026-01-01" expires="2027-01-01">novo.com</domain><domain>Outro.com</domain></domains></reply></namesilo>'),
+        ]);
+        $registrar = new \App\Services\Integrations\NameSilo('key');
+        $this->assertSame(['novo.com', 'outro.com'], $registrar->listDomains(), 'names are read even with attributes');
+
+        $res = $this->sync('acc')->connectFromNameSilo('https://Novo.com/', $registrar);
+        $this->assertTrue($res['changed']);
+        $this->assertSame(['z7', 'pending'], [$res['domain']->cf_zone_id, $res['domain']->cf_status]);
+        $this->assertSame(['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'], $state['ns']);
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'changeNameServers') && $r['key'] === 'key' && $r['domain'] === 'novo.com');
+
+        // Run again: the zone is reused and the NS are left alone.
+        $again = $this->sync('acc')->connectFromNameSilo('novo.com', $registrar);
+        $this->assertFalse($again['changed']);
+        Http::assertSentCount(5);
+    }
+
+    public function test_namesilo_errors_are_explained(): void
+    {
+        Http::fake(['www.namesilo.com/*' => Http::response('<namesilo><reply><code>111</code><detail>Invalid IP</detail></reply></namesilo>')]);
+        $this->expectExceptionMessage('白名单');
+        (new \App\Services\Integrations\NameSilo('key'))->listDomains();
+    }
 }

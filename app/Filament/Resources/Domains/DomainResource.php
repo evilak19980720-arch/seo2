@@ -9,6 +9,7 @@ use App\Filament\Resources\Domains\Pages\ManageDnsRecords;
 use App\Models\Domain;
 use App\Services\Domains\DomainSync;
 use App\Services\Integrations\Cloudflare;
+use App\Services\Integrations\NameSilo;
 use App\Services\Sites\SiteProvisioner;
 use App\Support\Settings;
 use BackedEnum;
@@ -98,6 +99,17 @@ class DomainResource extends Resource
                 Action::make('dns')->label('解析')->icon(Heroicon::OutlinedListBullet)
                     ->url(fn (Domain $record) => self::getUrl('dns', ['record' => $record]))
                     ->visible(fn (Domain $record) => filled($record->cf_zone_id) && $record->cf_status !== 'missing'),
+                Action::make('namesiloNs')->label('NS 改到 Cloudflare')->icon(Heroicon::OutlinedArrowsRightLeft)
+                    ->visible(fn (Domain $record) => $record->cf_status === 'pending' && filled(Settings::get('namesilo_api_key')))
+                    ->requiresConfirmation()->modalDescription('在 NameSilo 把这个域名的 DNS 服务器改成 Cloudflare 分配的 NS。')
+                    ->action(function (Domain $record) {
+                        try {
+                            $res = app(DomainSync::class)->connectFromNameSilo($record->name);
+                            Notification::make()->success()->title($res['changed'] ? 'NS 已改为 '.implode(', ', (array) $res['domain']->name_servers) : 'NS 已经指向 Cloudflare，等待生效')->send();
+                        } catch (Throwable $e) {
+                            Notification::make()->danger()->title($e->getMessage())->persistent()->send();
+                        }
+                    }),
                 Action::make('provision')->label('一键接入')->icon(Heroicon::OutlinedBolt)
                     ->requiresConfirmation()->modalDescription('@ 和 www 解析到服务器（开启代理，替换原有的 A/AAAA/CNAME 记录）、SSL Full (strict)、签发源站证书。')
                     ->action(fn (Domain $record) => self::provision(collect([$record]))),
@@ -124,6 +136,60 @@ class DomainResource extends Resource
                     Notification::make()->success()->title("同步完成：新增 {$r['added']}，更新 {$r['updated']}".($r['missing'] ? "，{$r['missing']} 个已从 Cloudflare 删除" : ''))->send();
                 } catch (Throwable $e) {
                     Notification::make()->danger()->title('同步失败：'.$e->getMessage())->send();
+                }
+            });
+    }
+
+    /** NameSilo domains: add to Cloudflare, point the NS there, optionally connect them to the server. */
+    public static function nameSiloAction(): Action
+    {
+        return Action::make('namesilo')->label('从 NameSilo 接入')->icon(Heroicon::OutlinedArrowsRightLeft)
+            ->modalDescription('选中的域名会添加到 Cloudflare，并在 NameSilo 把 DNS 服务器（NS）改成 Cloudflare 分配的 NS。NS 生效一般几分钟到几小时，生效前 Cloudflare 显示「待生效」。')
+            ->schema([
+                Select::make('domains')->label('NameSilo 账号里的域名')->multiple()->searchable()
+                    ->options(function () {
+                        try {
+                            $have = Domain::where('cf_status', 'active')->pluck('name')->flip();
+
+                            return collect((new NameSilo)->listDomains())->reject(fn ($d) => isset($have[$d]))->mapWithKeys(fn ($d) => [$d => $d])->all();
+                        } catch (Throwable) {
+                            return [];
+                        }
+                    })
+                    ->helperText('已在 Cloudflare 生效的域名不列出。列表为空时检查全局配置里的 NameSilo API Key'),
+                Textarea::make('more')->label('或直接填写（每行一个）')->rows(3),
+                Toggle::make('provision')->label('同时一键接入服务器')->default(true)
+                    ->helperText('@ 和 www 解析到服务器（开启代理）、SSL Full (strict)、签发源站证书'),
+            ])
+            ->action(function (array $data) {
+                $names = collect((array) ($data['domains'] ?? []))->merge(preg_split('/[\s,]+/', (string) ($data['more'] ?? ''), -1, PREG_SPLIT_NO_EMPTY))
+                    ->map(fn ($n) => Domain::normalize($n))->unique()->values();
+                if ($names->isEmpty()) {
+                    Notification::make()->warning()->title('没有选择域名')->send();
+
+                    return;
+                }
+                $registrar = new NameSilo;
+                $ok = [];
+                $failed = [];
+                $connected = collect();
+                foreach ($names as $name) {
+                    try {
+                        $res = app(DomainSync::class)->connectFromNameSilo($name, $registrar);
+                        $ok[] = $name.($res['changed'] ? ' → NS 已改为 ' : ' （NS 已经是 ').implode(', ', (array) $res['domain']->name_servers).($res['changed'] ? '' : '）');
+                        $connected->push($res['domain']);
+                    } catch (Throwable $e) {
+                        $failed[] = "{$name}：{$e->getMessage()}";
+                    }
+                }
+                if ($ok) {
+                    Notification::make()->success()->title('已接入 '.count($ok).' 个')->body(implode("\n", $ok))->persistent()->send();
+                }
+                if ($failed) {
+                    Notification::make()->danger()->title(count($failed).' 个失败')->body(implode("\n", $failed))->persistent()->send();
+                }
+                if (($data['provision'] ?? false) && $connected->isNotEmpty()) {
+                    self::provision($connected);
                 }
             });
     }
