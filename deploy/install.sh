@@ -55,8 +55,11 @@ ARCH=$(dpkg --print-architecture)
 CPUS=$(nproc)
 MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 info "$PRETTY_NAME · $ARCH · ${CPUS} 核 · ${MEM_MB}MB 内存"
+APP_INSTALLED=no
 if [ -f "$APP_DIR/storage/installed.lock" ]; then
-  die "已安装在 $APP_DIR。更新请用：sitectl update"
+  [ ! -e /usr/local/bin/sitectl ] || die "已安装在 $APP_DIR。更新请用：sitectl update"
+  APP_INSTALLED=yes   # 上次在平台初始化之后中断：跳过初始化，继续后面的步骤
+  info "平台已初始化，继续完成剩余步骤"
 fi
 
 # ---------------------------------------------------------------- 1. 问题
@@ -264,7 +267,11 @@ jq -n \
   }' > "$INSTALL_JSON"
 chmod 600 "$INSTALL_JSON"
 chown $APP_USER "$INSTALL_JSON"
-sudo -u $APP_USER env HOME=$APP_HOME $PHP artisan app:install --force --config="$INSTALL_JSON" || { rm -f "$INSTALL_JSON"; die "平台初始化失败"; }
+if [ "$APP_INSTALLED" = yes ]; then
+  info "已初始化，跳过"
+else
+  sudo -u $APP_USER env HOME=$APP_HOME $PHP artisan app:install --force --config="$INSTALL_JSON" || { rm -f "$INSTALL_JSON"; die "平台初始化失败"; }
+fi
 rm -f "$INSTALL_JSON"
 
 # ---------------------------------------------------------------- 6. 证书与 Nginx
