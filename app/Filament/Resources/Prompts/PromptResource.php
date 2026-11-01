@@ -33,7 +33,9 @@ class PromptResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChatBubbleBottomCenterText;
 
-    protected static string|UnitEnum|null $navigationGroup = '系统';
+    protected static string|UnitEnum|null $navigationGroup = 'AI';
+
+    protected static ?int $navigationSort = 3;
 
     protected static ?string $modelLabel = '提示词';
 

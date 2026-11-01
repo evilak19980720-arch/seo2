@@ -23,7 +23,7 @@ class ChangeLogsRelationManager extends RelationManager
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('created_at')->label('时间')->dateTime(),
-                TextColumn::make('user.email')->label('操作人')->placeholder('系统'),
+                TextColumn::make('user.username')->label('操作人')->placeholder('系统'),
                 TextColumn::make('action')->label('操作'),
                 TextColumn::make('changes')->label('变更字段')
                     ->formatStateUsing(fn ($state, $record) => implode(', ', array_keys($record->changes ?? []))),

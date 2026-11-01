@@ -12,7 +12,7 @@ use UnitEnum;
 class AdminMenu
 {
     /** The default menu groups, in their order. */
-    public const GROUPS = ['站点', '内容', '变现', '系统'];
+    public const GROUPS = ['站点', '游戏', '内容', '变现', 'AI', '系统'];
 
     protected static bool $raw = false;
 

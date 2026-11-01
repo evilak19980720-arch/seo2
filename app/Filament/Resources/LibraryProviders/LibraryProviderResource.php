@@ -27,7 +27,9 @@ class LibraryProviderResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingOffice2;
 
-    protected static string|UnitEnum|null $navigationGroup = '站点';
+    protected static string|UnitEnum|null $navigationGroup = '游戏';
+
+    protected static ?int $navigationSort = 2;
 
     protected static ?string $modelLabel = '厂商';
 

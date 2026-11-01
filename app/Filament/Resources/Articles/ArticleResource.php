@@ -51,6 +51,8 @@ class ArticleResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = '内容';
 
+    protected static ?int $navigationSort = 1;
+
     protected static ?string $modelLabel = '文章';
 
     protected static ?string $pluralModelLabel = '文章管理';

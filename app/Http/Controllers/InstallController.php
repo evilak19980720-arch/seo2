@@ -78,7 +78,7 @@ class InstallController
 
                 case 'admin':
                     $request->session()->put('install.admin', $request->validate([
-                        'email' => 'required|email',
+                        'username' => ['required', 'string', 'min:3', 'max:60', 'regex:/^[A-Za-z0-9_.-]+$/'],
                         'password' => ['required', 'confirmed', Password::min(10)->mixedCase()->numbers()->symbols()],
                         'mfa' => 'nullable|boolean',
                     ]));

@@ -169,8 +169,9 @@ class Installer
         Artisan::call('db:seed', ['--force' => true]);
 
         $progress('创建管理员账号');
-        User::updateOrCreate(['email' => $data['admin']['email']], [
-            'name' => $data['admin']['name'] ?? Str::before($data['admin']['email'], '@'),
+        $username = (string) ($data['admin']['username'] ?? Str::before((string) ($data['admin']['email'] ?? 'admin'), '@'));
+        User::updateOrCreate(['username' => $username], [
+            'name' => $data['admin']['name'] ?? $username,
             'password' => $data['admin']['password'],
             'role' => User::ROLE_ADMIN,
         ]);

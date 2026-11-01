@@ -31,6 +31,8 @@ class MenuManagement extends Page
 
     protected static string|UnitEnum|null $navigationGroup = '系统';
 
+    protected static ?int $navigationSort = 9;
+
     protected static ?string $title = '菜单管理';
 
     protected static ?string $slug = 'menu';

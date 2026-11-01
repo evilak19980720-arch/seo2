@@ -29,7 +29,9 @@ class AiRouting extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowsRightLeft;
 
-    protected static string|UnitEnum|null $navigationGroup = '系统';
+    protected static string|UnitEnum|null $navigationGroup = 'AI';
+
+    protected static ?int $navigationSort = 2;
 
     protected static ?string $title = 'AI 用途分配';
 

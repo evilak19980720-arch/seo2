@@ -26,6 +26,8 @@ class AlertResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = '系统';
 
+    protected static ?int $navigationSort = 3;
+
     protected static ?string $modelLabel = '告警';
 
     protected static ?string $pluralModelLabel = '告警';

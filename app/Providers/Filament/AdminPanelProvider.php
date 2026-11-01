@@ -2,6 +2,8 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\Auth\EditProfile;
+use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
 use App\Support\AdminMenu;
 use App\Support\Settings;
@@ -29,8 +31,8 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
-            ->login()
-            ->profile()
+            ->login(Login::class)
+            ->profile(EditProfile::class)
             ->brandName('站群管理平台')
             ->colors([
                 'primary' => Color::Amber,

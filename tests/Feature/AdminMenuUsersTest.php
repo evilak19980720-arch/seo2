@@ -2,11 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\MenuManagement;
 use App\Filament\Resources\Articles\ArticleResource;
 use App\Filament\Resources\ArticleTasks\ArticleTaskResource;
+use App\Filament\Resources\LibraryGames\Pages\EditLibraryGame;
+use App\Filament\Resources\LibraryGames\Pages\ListLibraryGames;
+use App\Filament\Resources\LibraryProviders\Pages\ManageLibraryProviders;
 use App\Filament\Resources\Sites\SiteResource;
 use App\Filament\Resources\Users\Pages\ManageUsers;
+use App\Models\LibraryGame;
+use App\Models\LibraryProvider;
 use App\Models\User;
 use App\Support\Settings;
 use Filament\Actions\DeleteAction;
@@ -63,12 +69,12 @@ class AdminMenuUsersTest extends TestCase
 
     public function test_admin_accounts_can_be_managed(): void
     {
-        $this->get('https://admin.test/admin/users')->assertOk()->assertSee($this->admin->email);
+        $this->get('https://admin.test/admin/users')->assertOk()->assertSee($this->admin->username);
 
         Livewire::test(ManageUsers::class)
-            ->callAction('create', ['name' => 'Ana', 'email' => 'ana@test.dev', 'role' => User::ROLE_EDITOR, 'password' => 'secret123'])
+            ->callAction('create', ['name' => 'Ana', 'username' => 'ana', 'role' => User::ROLE_EDITOR, 'password' => 'secret123'])
             ->assertHasNoActionErrors();
-        $ana = User::where('email', 'ana@test.dev')->sole();
+        $ana = User::where('username', 'ana')->sole();
         $this->assertTrue(password_verify('secret123', $ana->password));
         $this->assertFalse($ana->isAdmin());
 
@@ -96,27 +102,45 @@ class AdminMenuUsersTest extends TestCase
 
     public function test_game_library_lists_imports_and_edits_games(): void
     {
-        \App\Models\LibraryGame::create(['key' => 'aviator', 'title' => 'Aviator', 'provider' => 'Spribe', 'data' => ['rtp' => '97%', 'types' => ['crash']], 'source' => 'ai', 'is_active' => true]);
-        Livewire::test(\App\Filament\Resources\LibraryGames\Pages\ListLibraryGames::class)->assertSee('Aviator')
+        LibraryGame::create(['key' => 'aviator', 'title' => 'Aviator', 'provider' => 'Spribe', 'data' => ['rtp' => '97%', 'types' => ['crash']], 'source' => 'ai', 'is_active' => true]);
+        Livewire::test(ListLibraryGames::class)->assertSee('Aviator')
             ->callAction('import', ['lines' => "Fortune Tiger | PG Soft | 96,81% | Média\nx\n"])->assertHasNoActionErrors();
-        $tiger = \App\Models\LibraryGame::firstWhere('key', 'fortunetiger');
+        $tiger = LibraryGame::firstWhere('key', 'fortunetiger');
         $this->assertSame(['manual', 'PG Soft', '96.81%'], [$tiger->source, $tiger->provider, $tiger->data['rtp']]);
-        $this->assertSame(2, \App\Models\LibraryGame::count(), 'too-short names are skipped');
+        $this->assertSame(2, LibraryGame::count(), 'too-short names are skipped');
 
-        $aviator = \App\Models\LibraryGame::firstWhere('key', 'aviator');
-        Livewire::test(\App\Filament\Resources\LibraryGames\Pages\EditLibraryGame::class, ['record' => $aviator->id])
+        $aviator = LibraryGame::firstWhere('key', 'aviator');
+        Livewire::test(EditLibraryGame::class, ['record' => $aviator->id])
             ->fillForm(['data.rtp' => '97.1%'])->call('save')->assertHasNoFormErrors();
         $aviator->refresh();
         $this->assertSame(['manual', '97.1%', ['crash']], [$aviator->source, $aviator->data['rtp'], $aviator->data['types']]);
-        Livewire::test(\App\Filament\Resources\LibraryGames\Pages\EditLibraryGame::class, ['record' => $aviator->id])
+        Livewire::test(EditLibraryGame::class, ['record' => $aviator->id])
             ->fillForm(['title' => 'FORTUNE TIGER'])->call('save')->assertHasFormErrors(['title']);
     }
 
     public function test_provider_library_lists_and_adds_providers(): void
     {
-        \App\Models\LibraryProvider::create(['key' => 'pgsoft', 'name' => 'PG Soft', 'data' => ['founded' => '2015'], 'source' => 'import']);
-        Livewire::test(\App\Filament\Resources\LibraryProviders\Pages\ManageLibraryProviders::class)->assertSee('PG Soft')
+        LibraryProvider::create(['key' => 'pgsoft', 'name' => 'PG Soft', 'data' => ['founded' => '2015'], 'source' => 'import']);
+        Livewire::test(ManageLibraryProviders::class)->assertSee('PG Soft')
             ->callAction('create', ['name' => 'JILI'])->assertHasNoActionErrors();
-        $this->assertSame('manual', \App\Models\LibraryProvider::firstWhere('key', 'jili')?->source);
+        $this->assertSame('manual', LibraryProvider::firstWhere('key', 'jili')?->source);
+    }
+
+    public function test_login_uses_a_plain_account_name_and_two_step_login_is_optional(): void
+    {
+        auth()->logout();
+        User::factory()->create(['username' => 'boss', 'email' => null, 'password' => 'secret123', 'role' => User::ROLE_ADMIN]);
+
+        Livewire::test(Login::class)
+            ->set('data.username', 'boss')->set('data.password', 'wrong')->call('authenticate')
+            ->assertHasErrors(['data.username']);
+        Livewire::test(Login::class)
+            ->set('data.username', 'boss')->set('data.password', 'secret123')->call('authenticate')
+            ->assertHasNoErrors()->assertRedirect();
+        $this->assertSame('boss', auth()->user()->username);
+
+        // Two-step login is not forced by default: the panel opens without binding an authenticator.
+        $this->assertFalse((bool) Settings::get('mfa_required'));
+        $this->get('https://admin.test/admin')->assertOk();
     }
 }

@@ -86,7 +86,8 @@ fieldset{border:1px solid var(--line);border-radius:10px;padding:4px 16px 16px;m
 @case('admin')
 @php($d = old() ?: ($data['admin'] ?? []))
 <form method="post" action="/install/admin">@csrf
-<label>管理员邮箱</label><input name="email" type="email" value="{{ $d['email'] ?? '' }}" required>
+<label>管理员账号</label><input name="username" value="{{ $d['username'] ?? 'admin' }}" pattern="[A-Za-z0-9_.\-]{3,60}" required>
+<p class="muted">字母、数字、_ . -，3-60 位。</p>
 <div class="row"><div><label>密码</label><input name="password" type="password" required></div><div><label>确认密码</label><input name="password_confirmation" type="password" required></div></div>
 <p class="muted">至少 10 位，包含大小写字母、数字和符号。</p>
 <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" name="mfa" value="1" style="width:auto" {{ ($d['mfa'] ?? false) ? 'checked' : '' }}> 首次登录时强制绑定两步验证（TOTP）</label>
@@ -144,7 +145,7 @@ fieldset{border:1px solid var(--line);border-radius:10px;padding:4px 16px 16px;m
 <li>数据库：{{ $data['db']['username'] ?? '?' }}@{{ $data['db']['host'] ?? '?' }}/{{ $data['db']['database'] ?? '?' }}</li>
 <li>Redis：{{ $data['redis']['host'] ?? '?' }}:{{ $data['redis']['port'] ?? '?' }}</li>
 <li>后台域名：{{ $data['system']['admin_domain'] ?? '?' }}，服务器 IP：{{ $data['system']['server_ip'] ?? '?' }}</li>
-<li>管理员：{{ $data['admin']['email'] ?? '?' }}</li>
+<li>管理员：{{ $data['admin']['username'] ?? '?' }}</li>
 </ul>
 <form method="post" action="/install/run" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='安装中…'">@csrf<div class="actions"><button>开始安装</button></div></form>
 @break

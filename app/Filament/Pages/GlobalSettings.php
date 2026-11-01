@@ -37,6 +37,8 @@ class GlobalSettings extends Page
 
     protected static string|UnitEnum|null $navigationGroup = '系统';
 
+    protected static ?int $navigationSort = 1;
+
     protected static ?string $title = '全局配置';
 
     protected static ?string $slug = 'settings';
@@ -96,7 +98,7 @@ class GlobalSettings extends Page
                         Toggle::make('cookie_banner')->label('显示 Cookie 同意横幅（GA4 Consent Mode）')->helperText('只在填了 GA4 或启用了广告代码的站点显示；没有统计和广告的站点不写 cookie，不显示横幅'),
                         Toggle::make('robots_allow_ai_search')->label('robots.txt 放行 AI 搜索爬虫')->helperText('OAI-SearchBot、PerplexityBot、Claude-SearchBot 等，会在 AI 搜索里引用并链接网站'),
                         Toggle::make('robots_block_ai_training')->label('robots.txt 屏蔽 AI 训练爬虫')->helperText('GPTBot、Google-Extended、CCBot 等，不影响 Google 搜索'),
-                        Toggle::make('mfa_required')->label('后台强制两步验证'),
+                        Toggle::make('mfa_required')->label('后台强制两步验证')->helperText('关闭（默认）时可以在个人资料里自愿绑定 Google 身份验证器'),
                         TextInput::make('server_ip')->label('服务器公网 IP')->ip(),
                         TextInput::make('ai_images_per_site')->label('每站最多 AI 配图数')->numeric()->minValue(0)->required()
                             ->helperText('首页大图和内页封面没有真实图片时，由「AI 用途分配」里的图片接口生成；每张只生成一次。填 0 关闭'),

@@ -33,7 +33,9 @@ class LibraryGameResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPuzzlePiece;
 
-    protected static string|UnitEnum|null $navigationGroup = '站点';
+    protected static string|UnitEnum|null $navigationGroup = '游戏';
+
+    protected static ?int $navigationSort = 1;
 
     protected static ?string $modelLabel = '游戏';
 

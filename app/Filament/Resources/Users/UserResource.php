@@ -32,6 +32,8 @@ class UserResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = '系统';
 
+    protected static ?int $navigationSort = 2;
+
     protected static ?string $modelLabel = '系统用户';
 
     protected static ?string $pluralModelLabel = '系统用户';
@@ -47,7 +49,8 @@ class UserResource extends Resource
     {
         return $schema->components([
             TextInput::make('name')->label('姓名')->required()->maxLength(100),
-            TextInput::make('email')->label('登录邮箱')->email()->required()->unique(ignoreRecord: true),
+            TextInput::make('username')->label('登录账号')->required()->minLength(3)->maxLength(60)->regex('/^[A-Za-z0-9_.-]+$/')
+                ->unique(ignoreRecord: true)->helperText('字母、数字、_ . -，不需要邮箱'),
             Select::make('role')->label('角色')->options(self::ROLES)->default(User::ROLE_EDITOR)->required()
                 ->helperText('管理员可以使用全部功能；编辑不能进入全局配置、AI 服务商、AI 用途分配、广告、菜单管理和系统用户'),
             TextInput::make('password')->label('密码')->password()->revealable()->minLength(8)
@@ -62,7 +65,7 @@ class UserResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')->label('姓名')->searchable(),
-                TextColumn::make('email')->label('登录邮箱')->searchable(),
+                TextColumn::make('username')->label('登录账号')->searchable(),
                 TextColumn::make('role')->label('角色')->badge()->formatStateUsing(fn ($state) => self::ROLES[$state] ?? $state)
                     ->color(fn ($state) => $state === User::ROLE_ADMIN ? 'warning' : 'gray'),
                 IconColumn::make('mfa')->label('两步验证')->boolean()->state(fn (User $r) => filled($r->app_authentication_secret)),

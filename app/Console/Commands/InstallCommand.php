@@ -84,9 +84,9 @@ class InstallCommand extends Command
 
         $this->info('5/7 管理员账号');
         $data['admin'] = [
-            'email' => text('邮箱', required: true, validate: fn ($v) => filter_var($v, FILTER_VALIDATE_EMAIL) ? null : '邮箱格式不正确'),
+            'username' => text('登录账号（字母、数字、_ . -）', default: 'admin', required: true, validate: fn ($v) => preg_match('/^[A-Za-z0-9_.-]{3,60}$/', $v) ? null : '账号只能用 3-60 位字母、数字、_ . -'),
             'password' => password('密码（≥10 位，含大小写、数字、符号）', validate: fn ($v) => preg_match('/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{10,}$/', $v) ? null : '密码强度不足'),
-            'mfa' => confirm('首次登录时强制绑定两步验证？', default: true),
+            'mfa' => confirm('首次登录时强制绑定两步验证？', default: false),
         ];
 
         $this->info('6/7 外部服务（可回车跳过）');

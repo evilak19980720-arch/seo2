@@ -39,6 +39,8 @@ class AdResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = '变现';
 
+    protected static ?int $navigationSort = 1;
+
     protected static ?string $modelLabel = '广告';
 
     protected static ?string $pluralModelLabel = '广告管理';
