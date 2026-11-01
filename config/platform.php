@@ -2,7 +2,7 @@
 
 return [
     // Where generated static sites live: {output_path}/{host}/...
-    'output_path' => env('SITES_OUTPUT_PATH', storage_path('app/sites')),
+    'output_path' => env('SITES_OUTPUT_PATH') ?: storage_path('app/sites'),
 
     // The only host allowed to serve /admin; brand domains get 404.
     'admin_domain' => env('ADMIN_DOMAIN'),
@@ -10,7 +10,7 @@ return [
     'server_ip' => env('SERVER_PUBLIC_IP'),
 
     // Cloudflare Origin CA certs, one pair per domain: {certs_path}/{domain}.pem/.key
-    'certs_path' => env('SITES_CERTS_PATH', storage_path('app/certs')),
+    'certs_path' => env('SITES_CERTS_PATH') ?: storage_path('app/certs'),
 
     'installed_lock' => storage_path('installed.lock'),
 

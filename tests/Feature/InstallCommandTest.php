@@ -15,6 +15,8 @@ class InstallCommandTest extends TestCase
         $nginx = Artisan::output();
         $this->assertStringContainsString('server_name painel.example.com;', $nginx);
         $this->assertStringContainsString('fastcgi_pass unix:/run/php/php8.5-fpm.sock;', $nginx);
+        // Nginx rejects an unquoted regex containing {n}.
+        $this->assertStringContainsString('location ~ "^/(_t|x[0-9a-f]{6})/ad$"', $nginx);
         $this->artisan('app:server-config cron')->expectsOutputToContain('schedule:run')->assertSuccessful();
         $this->artisan('app:server-config apache')->assertFailed();
     }
