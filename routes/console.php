@@ -15,6 +15,7 @@ use App\Services\Domains\DomainSync;
 use App\Services\Integrations\Analytics;
 use App\Services\Integrations\GoogleAuth;
 use App\Services\Render\StaticSiteBuilder;
+use App\Services\Sites\GameLibrary;
 use App\Services\Sites\SiteProvisioner;
 use App\Services\Stats\ContentHealth;
 use App\Services\Stats\CrawlerLogParser;
@@ -112,6 +113,18 @@ Artisan::command('domains:activate', function (DomainSync $sync, SiteProvisioner
         $this->line($line);
     }
 })->purpose('Check zones waiting for their name servers and finish setup once active');
+
+Artisan::command('games:localize {domain?}', function (GameLibrary $library, StaticSiteBuilder $builder, ?string $domain = null) {
+    $sites = Site::with(['domain', 'brandProfile'])->whereHas('entries', fn ($q) => $q->where('collection', 'game')->where('source', 'library'))
+        ->when($domain, fn ($q) => $q->whereHas('domain', fn ($d) => $d->where('name', Domain::normalize($domain))))->get();
+    foreach ($sites as $site) {
+        $count = $library->localize($site);
+        if ($count > 0 && in_array($site->status, [SiteStatus::Live, SiteStatus::Preview, SiteStatus::Paused], true)) {
+            $builder->buildAll($site);
+        }
+        $this->line(($site->domain->name ?? $site->name).": {$count} 款游戏已转为 {$site->locale}");
+    }
+})->purpose('Show library games in each site language (themes, mechanics, series, volatility), then rebuild');
 
 Artisan::command('sites:rebuild {domain?}', function (StaticSiteBuilder $builder, ?string $domain = null) {
     $sites = Site::with(['domain', 'brandProfile'])->whereIn('status', [SiteStatus::Live->value, SiteStatus::Preview->value, SiteStatus::Paused->value])

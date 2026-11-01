@@ -6,9 +6,10 @@ use App\Enums\PromptType;
 use App\Models\Entry;
 use App\Models\LibraryGame;
 use App\Models\LibraryProvider;
-use App\Support\Media;
 use App\Models\Site;
 use App\Services\Ai\AiManager;
+use App\Services\Content\LanguageDetector;
+use App\Support\Media;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Throwable;
@@ -24,6 +25,9 @@ class GameLibrary
 {
     /** Game data fields shared between sites (no copy, no site tags). */
     public const SHARED = ['provider', 'series', 'themes', 'mechanics', 'types', 'theme_keys', 'devices', 'rtp', 'volatility', 'max_win', 'paylines', 'reels', 'min_bet', 'max_bet', 'release_date'];
+
+    /** Words shown on the site that a library game carries in the language it was collected in. */
+    public const TEXT_FIELDS = ['themes', 'mechanics', 'series', 'volatility'];
 
     /** Rows the admin added (by hand or by an import): later collection never changes them. */
     public const PROTECTED = ['manual', 'import'];
@@ -206,6 +210,113 @@ class GameLibrary
         }
 
         return $added;
+    }
+
+    /**
+     * Library games carry their words (themes, mechanics, series, volatility) in the language they
+     * were collected in. Each site shows them in its own language: translated once per language and
+     * kept on the library row (data.i18n.<lang>), so the next site in that language costs nothing.
+     *
+     * @return int games now in the site's language
+     */
+    public function localize(Site $site): int
+    {
+        $lang = $site->language();
+        $entries = $site->entries()->where('collection', 'game')->where('source', 'library')->get()
+            ->filter(fn (Entry $e) => ($e->data['_lang'] ?? null) !== $lang);
+        if ($entries->isEmpty()) {
+            return 0;
+        }
+        $rows = LibraryGame::whereIn('key', $entries->map(fn ($e) => LibraryGame::keyFor($e->title))->unique()->values())->get()->keyBy('key');
+        $done = 0;
+        $todo = [];
+        foreach ($entries as $entry) {
+            $row = $rows[LibraryGame::keyFor($entry->title)] ?? null;
+            $source = array_filter(array_intersect_key($row ? (array) $row->data : (array) $entry->data, array_flip(self::TEXT_FIELDS)), fn ($v) => filled($v));
+            $cached = $row ? ($row->data['i18n'][$lang] ?? null) : null;
+            if ($source === [] || is_array($cached)) {
+                $this->applyWords($entry, $source, (array) $cached, $lang);
+                $done++;
+            } else {
+                $todo[$entry->slug] = ['entry' => $entry, 'row' => $row, 'source' => $source];
+            }
+        }
+        foreach (array_chunk($todo, 25, true) as $chunk) {
+            try {
+                $res = (array) $this->ai->prompt(PromptType::GameTranslate, [
+                    'games' => json_encode(array_map(fn ($t) => ['title' => $t['entry']->title] + $t['source'], $chunk), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ], $site)->json();
+            } catch (Throwable) {
+                $res = [];
+            }
+            foreach ($chunk as $slug => $t) {
+                $words = $this->cleanWords($t['source'], (array) ($res[$slug] ?? []), $lang);
+                if ($words === null) {
+                    // Not translated this time: hide the foreign words until the next run translates them.
+                    $this->applyWords($t['entry'], $t['source'], [], $lang, final: false);
+
+                    continue;
+                }
+                if ($t['row']) {
+                    $data = (array) $t['row']->data;
+                    $data['i18n'][$lang] = $words;
+                    $t['row']->update(['data' => $data]);
+                }
+                $this->applyWords($t['entry'], $t['source'], $words, $lang);
+                $done++;
+            }
+        }
+
+        return $done;
+    }
+
+    /**
+     * The translated words when every field came back in the site's language, else null.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function cleanWords(array $source, array $answer, string $lang): ?array
+    {
+        $out = [];
+        foreach ($source as $field => $value) {
+            $got = $answer[$field] ?? null;
+            if (is_array($value)) {
+                $got = array_values(array_filter(array_map(fn ($v) => is_scalar($v) ? Str::limit(trim(strip_tags((string) $v)), 40, '') : '', (array) $got), 'strlen'));
+                $text = implode(' ', $got);
+            } else {
+                $got = is_scalar($got) ? Str::limit(trim(strip_tags((string) $got)), 60, '') : '';
+                $text = $got;
+            }
+            if ($got === '' || $got === [] || ! LanguageDetector::matches($text, $lang)) {
+                return null;
+            }
+            $out[$field] = $got;
+        }
+
+        return $out;
+    }
+
+    /** Puts the site-language words on the entry; source words that are not in the site's language are left out. */
+    protected function applyWords(Entry $entry, array $source, array $words, string $lang, bool $final = true): void
+    {
+        $data = (array) $entry->data;
+        foreach (self::TEXT_FIELDS as $field) {
+            $value = $words[$field] ?? $source[$field] ?? null;
+            $text = is_array($value) ? implode(' ', array_filter($value, 'is_scalar')) : (string) $value;
+            if (blank($value) || ! LanguageDetector::matches($text, $lang)) {
+                unset($data[$field]);
+            } else {
+                $data[$field] = $value;
+            }
+        }
+        if ($final) {
+            $data['_lang'] = $lang;
+        } else {
+            unset($data['_lang']);
+        }
+        if ($data !== (array) $entry->data) {
+            $entry->update(['data' => $data]);
+        }
     }
 
     /**

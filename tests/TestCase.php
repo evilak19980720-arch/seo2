@@ -94,6 +94,7 @@ abstract class TestCase extends BaseTestCase
                     ? array_map(fn ($v) => 'Isalin '.$v, json_decode($m[1], true) ?: []) : []),
                 str_contains($text, 'is modelled on the reference site') => $overrides['brand_complete'] ?? [],
                 str_contains($text, 'List the site data') => $overrides['site_data'] ?? [],
+                str_contains($text, 'describe these casino games') => $overrides['game_translate'] ?? [],
                 str_contains($text, 'real online slot and casino games') => $overrides['game_catalog'] ?? ['games' => []],
                 str_contains($text, 'Write the detail pages') => $overrides['entry_content'] ?? ['items' => []],
                 str_contains($text, 'Write the core pages') && isset($overrides['pages']) => ['pages' => $overrides['pages']],

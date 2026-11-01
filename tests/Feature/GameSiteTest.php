@@ -7,11 +7,14 @@ use App\Filament\Resources\Sites\RelationManagers\EntriesRelationManager;
 use App\Filament\Resources\Sites\RelationManagers\ReferenceItemsRelationManager;
 use App\Models\GenerationTask;
 use App\Models\GoneUrl;
+use App\Models\LibraryGame;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\Render\MediaPublisher;
 use App\Services\Render\StaticSiteBuilder;
 use App\Services\Render\ThemeContext;
+use App\Services\Sites\GameLibrary;
+use App\Services\Sites\SiteDataGenerator;
 use App\Services\Sites\SiteGenerator;
 use App\Services\Sites\SiteStructure;
 use App\Services\Theme\DesignConfigValidator;
@@ -21,6 +24,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Random\Engine\Mt19937;
+use Random\Randomizer;
 use Tests\TestCase;
 
 class GameSiteTest extends TestCase
@@ -493,7 +498,7 @@ class GameSiteTest extends TestCase
         $type = config('game_site');
         $menus = [];
         foreach (range(1, 120) as $seed) {
-            $plan = SiteStructure::plan($type, new \Random\Randomizer(new \Random\Engine\Mt19937($seed)), ['app' => true], null, 0);
+            $plan = SiteStructure::plan($type, new Randomizer(new Mt19937($seed)), ['app' => true], null, 0);
             $this->assertSame('games', $plan['menu'][0], 'games comes first');
             $this->assertContains('blog', $plan['menu']);
             $this->assertGreaterThanOrEqual(5, count($plan['menu']));
@@ -523,7 +528,7 @@ class GameSiteTest extends TestCase
         $this->assertGreaterThan(10, count(array_unique($seen)), 'built from pieces, sites word the notice differently');
 
         // Translated alternatives (stored per language) are used piece by piece.
-        \Illuminate\Support\Facades\Lang::addLines(['variants.responsible_notice.parts.0.0' => '18 ans et plus.', 'variants.responsible_notice.parts.1.0' => 'Jouez pour le plaisir ;', 'variants.responsible_notice.parts.2.0' => 'pas de jeu d\'argent ici.'], 'fr');
+        Lang::addLines(['variants.responsible_notice.parts.0.0' => '18 ans et plus.', 'variants.responsible_notice.parts.1.0' => 'Jouez pour le plaisir ;', 'variants.responsible_notice.parts.2.0' => 'pas de jeu d\'argent ici.'], 'fr');
         $this->assertSame('18 ans et plus. Jouez pour le plaisir ; pas de jeu d\'argent ici.', $ctx->t('responsible_notice'));
     }
 
@@ -536,10 +541,10 @@ class GameSiteTest extends TestCase
         ]]]);
         $first = $this->gameSite();
         $first->entries()->create(['collection' => 'game', 'slug' => 'fortune-tiger', 'title' => 'Fortune Tiger', 'image' => 'refs/ft.png', 'source' => 'ai', 'data' => ['provider' => 'PG Soft', 'rtp' => '96.81%', 'tags' => ['hot']]]);
-        $library = app(\App\Services\Sites\GameLibrary::class);
+        $library = app(GameLibrary::class);
         $this->assertSame(1, $library->collect($first, $first->entries()->get()), 'reference games join the library');
         $this->assertSame(0, $library->collect($first, $first->entries()->get()), 'once');
-        $row = \App\Models\LibraryGame::first();
+        $row = LibraryGame::first();
         $this->assertSame(['fortunetiger', 'PG Soft', 'refs/ft.png'], [$row->key, $row->provider, $row->image]);
         $this->assertArrayNotHasKey('tags', $row->data, 'site tags stay on the site');
 
@@ -550,7 +555,7 @@ class GameSiteTest extends TestCase
         $this->assertSame('refs/ft.png', $added[0]->image);
         $this->assertSame('library', $added[0]->source);
         $this->assertNull($added[2]->get('rtp'), 'implausible parameters are dropped');
-        $this->assertTrue(\App\Models\LibraryGame::where('key', 'aviator')->where('source', 'ai')->exists(), 'AI games join the library for the next sites');
+        $this->assertTrue(LibraryGame::where('key', 'aviator')->where('source', 'ai')->exists(), 'AI games join the library for the next sites');
         $this->assertSame([], $library->fill($second, 3)->filter(fn ($e) => $e->title === 'Fortune Tiger')->all(), 'a site never gets a game twice');
     }
 
@@ -581,7 +586,7 @@ class GameSiteTest extends TestCase
         ob_start();
         imagejpeg($img);
         $jpeg = 'data:image/jpeg;base64,'.base64_encode(ob_get_clean());
-        $library = app(\App\Services\Sites\GameLibrary::class);
+        $library = app(GameLibrary::class);
         $count = $library->import(['source' => 'gambl.com',
             'providers' => [['name' => 'Pragmatic Play', 'founded' => '2015', 'owner' => 'Tamaris (Gibraltar) Limited', 'games' => '627', 'logo' => $jpeg]],
             'games' => [
@@ -589,7 +594,7 @@ class GameSiteTest extends TestCase
                 ['title' => 'x', 'provider' => 'Nobody'],
             ]]);
         $this->assertSame(['games' => 1, 'providers' => 1, 'pictures' => 3], $count, 'one picture stored per file, broken ones skipped');
-        $game = \App\Models\LibraryGame::firstWhere('key', 'gatesofolympus');
+        $game = LibraryGame::firstWhere('key', 'gatesofolympus');
         $this->assertSame(['Gates of Olympus', 'import', '96.5%', '6', '100', '2021', ['免费旋转', '百搭符号']], [$game->title, $game->source, $game->data['rtp'], $game->data['reels'], $game->data['paylines'], $game->data['release_year'], $game->data['mechanics']]);
         $this->assertNotNull($game->image);
         $this->assertCount(1, $game->data['images']);
@@ -616,34 +621,63 @@ class GameSiteTest extends TestCase
             ['title' => 'Ref Only Slot', 'slug' => 'ref-only-slot', 'summary' => 'Slot do site de referência.', 'provider' => 'PG Soft'],
         ]]]);
         foreach (range(1, 50) as $i) {
-            \App\Models\LibraryGame::create(['key' => "game{$i}x", 'title' => "Game {$i} X", 'provider' => 'Pragmatic Play', 'data' => ['provider' => 'Pragmatic Play', 'plays' => ($i * 10).'K'], 'image' => $i % 2 ? "library/{$i}.jpg" : null, 'source' => 'import', 'is_active' => true]);
+            LibraryGame::create(['key' => "game{$i}x", 'title' => "Game {$i} X", 'provider' => 'Pragmatic Play', 'data' => ['provider' => 'Pragmatic Play', 'plays' => ($i * 10).'K'], 'image' => $i % 2 ? "library/{$i}.jpg" : null, 'source' => 'import', 'is_active' => true]);
         }
         $site = $this->gameSite();
         $site->update(['structure' => SiteStructure::choose($site, $this->positioning())]);
         $site = $site->fresh(['domain', 'brandProfile']);
 
-        app(\App\Services\Sites\SiteDataGenerator::class)->generate($site, 'Galaxy Run', [], 'none');
+        app(SiteDataGenerator::class)->generate($site, 'Galaxy Run', [], 'none');
         $games = $site->entries()->where('collection', 'game')->get();
-        $count = \App\Services\Sites\GameLibrary::siteCount($site);
+        $count = GameLibrary::siteCount($site);
         $this->assertGreaterThanOrEqual(20, $count);
         $this->assertLessThanOrEqual(40, $count);
         $this->assertCount($count, $games, 'the site lists its own number of library games');
         $this->assertFalse($games->contains('title', 'Ref Only Slot'), 'reference games are not listed');
-        $this->assertTrue(\App\Models\LibraryGame::where('key', 'refonlyslot')->exists(), 'but they join the library');
+        $this->assertTrue(LibraryGame::where('key', 'refonlyslot')->exists(), 'but they join the library');
         $this->assertTrue($games->every(fn ($g) => $g->source === 'library'));
 
         // Stable on regeneration: the drawn games stay.
-        app(\App\Services\Sites\SiteDataGenerator::class)->generate($site, 'Galaxy Run', [], 'none');
+        app(SiteDataGenerator::class)->generate($site, 'Galaxy Run', [], 'none');
         $this->assertEqualsCanonicalizing($games->pluck('slug')->all(), $site->entries()->where('collection', 'game')->pluck('slug')->all());
 
         // Sites draw different numbers and mixes.
-        $counts = collect(range(1, 40))->map(fn ($i) => \App\Services\Sites\GameLibrary::siteCount((new \App\Models\Site)->forceFill(['id' => $i])))->unique();
+        $counts = collect(range(1, 40))->map(fn ($i) => GameLibrary::siteCount((new Site)->forceFill(['id' => $i])))->unique();
         $this->assertGreaterThan(10, $counts->count());
 
         // With the switch on, the reference's own games are listed.
         $own = $this->gameSite(['domain' => 'own.test', 'reference_games' => true]);
         $own->update(['structure' => SiteStructure::choose($own, $this->positioning())]);
-        app(\App\Services\Sites\SiteDataGenerator::class)->generate($own->fresh(['domain', 'brandProfile']), 'Galaxy Run', [], 'none');
+        app(SiteDataGenerator::class)->generate($own->fresh(['domain', 'brandProfile']), 'Galaxy Run', [], 'none');
         $this->assertTrue($own->entries()->where('collection', 'game')->where('title', 'Ref Only Slot')->where('source', 'ai')->exists());
+    }
+
+    public function test_library_games_show_their_words_in_the_site_language(): void
+    {
+        $this->fakeAi(['game_translate' => [
+            'gates-of-olympus' => ['themes' => ['Joias', 'Magia'], 'mechanics' => ['Giros grátis', 'Símbolos wild'], 'volatility' => 'Alta'],
+        ]]);
+        LibraryGame::create(['key' => 'gatesofolympus', 'title' => 'Gates of Olympus', 'provider' => 'Pragmatic Play', 'source' => 'import', 'is_active' => true,
+            'data' => ['provider' => 'Pragmatic Play', 'themes' => ['宝石', '魔法'], 'mechanics' => ['免费旋转', '百搭符号'], 'volatility' => '高', 'rtp' => '96.5%']]);
+        LibraryGame::create(['key' => 'sweetbonanza', 'title' => 'Sweet Bonanza', 'provider' => 'Pragmatic Play', 'source' => 'import', 'is_active' => true,
+            'data' => ['provider' => 'Pragmatic Play', 'themes' => ['糖果主题游戏']]]);
+        $library = app(GameLibrary::class);
+        $site = $this->gameSite();
+        $library->fill($site, 2);
+
+        $this->assertSame(1, $library->localize($site));
+        $gates = $site->entries()->where('slug', 'gates-of-olympus')->first();
+        $this->assertSame([['Joias', 'Magia'], ['Giros grátis', 'Símbolos wild'], 'Alta', '96.5%'], [$gates->get('themes'), $gates->get('mechanics'), $gates->get('volatility'), $gates->get('rtp')]);
+        $this->assertSame(['Joias', 'Magia'], LibraryGame::firstWhere('key', 'gatesofolympus')->data['i18n']['pt']['themes'], 'kept for the next site in this language');
+        $sweet = $site->entries()->where('slug', 'sweet-bonanza')->first();
+        $this->assertNull($sweet->get('themes'), 'not translated: the Chinese words are hidden, never shown');
+        $this->assertArrayNotHasKey('_lang', (array) $sweet->data, 'and it is tried again next time');
+
+        // A second Portuguese site reuses the stored words without asking the AI.
+        $other = $this->gameSite(['domain' => 'outro.test']);
+        $library->fill($other, 2);
+        Http::fake(['ai.test/*' => fn () => throw new \RuntimeException('no AI call expected')]);
+        $library->localize($other);
+        $this->assertSame('Alta', $other->entries()->where('slug', 'gates-of-olympus')->first()->get('volatility'));
     }
 }

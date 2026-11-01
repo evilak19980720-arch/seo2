@@ -23,6 +23,7 @@ enum PromptType: string implements HasLabel
     case BrandComplete = 'brand_complete';
     case SiteReview = 'site_review';
     case GameCatalog = 'game_catalog';
+    case GameTranslate = 'game_translate';
 
     public function getLabel(): string
     {
@@ -44,6 +45,7 @@ enum PromptType: string implements HasLabel
             self::BrandComplete => '品牌资料补全（参考网站）',
             self::SiteReview => 'AI 质检（美观 + SEO）',
             self::GameCatalog => '游戏库补充（真实热门游戏）',
+            self::GameTranslate => '游戏库词语翻译（题材/玩法）',
         };
     }
 }

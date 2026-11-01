@@ -200,10 +200,13 @@ class SiteDataGenerator
             ? [(int) config('game_site.min_games', 12), (int) config('game_site.target_games', 24)]
             : array_fill(0, 2, GameLibrary::siteCount($site));
         if ($count >= $min) {
+            $library->localize($site);
+
             return collect();
         }
         $added = $library->fill($site, $target - $count);
         $providers = $library->fillProviders($site);
+        $library->localize($site);
         $this->notes[] = ($site->reference_games ? '参考网站游戏不足（'.$count.' 款），从游戏库 / AI 补充 ' : '从游戏库抽取游戏 ').$added->count().' 款'.($providers->isNotEmpty() ? '，厂商 '.$providers->count().' 家' : '');
 
         return $added->merge($providers);

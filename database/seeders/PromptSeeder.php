@@ -248,6 +248,13 @@ GAME TYPES (key = meaning): {{game_types}}
 GAME THEMES (key = meaning): {{game_themes}}
 Return JSON: {"games": [{...}]}
 TXT,
+            PromptType::GameTranslate->value => <<<'TXT'
+Translate the words that describe these casino games into {{language}}, as a native speaker in {{country}} would write them on a game site: themes, mechanics (game features such as free spins, multipliers, cascading reels), series names and volatility (low / medium / high). Short words stay short. Keep game names, provider names and well-known feature names that players use in English (for example "Megaways", "Hold & Win") as they are; translate everything else, whatever language it is in now.
+GAMES (key => fields):
+{{games}}
+
+Return JSON with the same keys and the same fields, each list keeping its number of items: {"<key>": {"themes": [], "mechanics": [], "series": "", "volatility": ""}} (only the fields given).
+TXT,
             PromptType::UiTranslate->value => <<<'TXT'
 Translate these website interface strings from English into {{language}}, as a native speaker in {{country}} would write them on a polished website. Short labels stay short (menus, buttons); keep placeholders such as :site, :brand, :n and :name exactly as they are; keep HTML tags unchanged; translate everything else, never leave English words except product names.
 STRINGS (key => English):
