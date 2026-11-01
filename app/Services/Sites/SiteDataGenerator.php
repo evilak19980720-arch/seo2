@@ -143,7 +143,7 @@ class SiteDataGenerator
         $collections = array_values(array_diff($collections, ['game']));
         if ($collections === []) {
             $added = $this->topUpGames($site);
-            $this->writeSections($site, $added, $facts, $pages, $features);
+            $this->writeSections($site, $this->needingCopy($site, $added), $facts, $pages, $features);
 
             return $added->count();
         }
@@ -163,7 +163,7 @@ class SiteDataGenerator
             $this->notes[] = '站点数据生成失败：'.Str::limit($e->getMessage(), 150);
             // The site's games still come from the game library (or the AI list) rather than an empty game centre.
             $added = $hasGames ? $this->topUpGames($site) : collect();
-            $this->writeSections($site, $added, $facts, $pages, $features);
+            $this->writeSections($site, $this->needingCopy($site, $added), $facts, $pages, $features);
 
             return $added->count();
         }
@@ -181,9 +181,23 @@ class SiteDataGenerator
             $saved = $saved->merge($this->topUpGames($site));
         }
 
-        $this->writeSections($site, $saved->filter(fn (Entry $e) => $e->source !== 'manual')->values(), $facts, $pages, $features);
+        $this->writeSections($site, $this->needingCopy($site, $saved), $facts, $pages, $features);
 
         return $saved->count();
+    }
+
+    /**
+     * Entries to write copy for: the ones just saved, plus library games kept from an earlier
+     * generation that still have no summary or no sections (a failed or skipped write).
+     *
+     * @return Collection<int, Entry>
+     */
+    protected function needingCopy(Site $site, Collection $saved): Collection
+    {
+        $kept = $site->entries()->where('source', 'library')->where('collection', 'game')->get()
+            ->filter(fn (Entry $e) => blank($e->summary) || empty($e->sections));
+
+        return $saved->merge($kept)->filter(fn (Entry $e) => $e->source !== 'manual')->unique('id')->values();
     }
 
     /**
@@ -462,7 +476,9 @@ class SiteDataGenerator
                 'collection' => $entry->collection,
                 'title' => $entry->title,
                 'summary' => $entry->summary,
-                'data' => $entry->data ?: null,
+                // Pictures and stored translations are of no use to the writer; a library game's long description is background.
+                'data' => array_diff_key((array) $entry->data, array_flip(['images', 'i18n', '_lang', 'description', 'plays'])) ?: null,
+                'background' => is_string($entry->get('description')) ? Str::limit($entry->get('description'), 800) : null,
                 'sections' => collect($definitions[$entry->collection]['sections'] ?? [])->mapWithKeys(fn ($s) => [$s['key'] => $s['topic'].(empty($s['source']) ? '' : ' [sources only]')])->all(),
                 // Missing game details are written with the copy: what is known about the game, else the best reading of it.
                 'missing_data' => $entry->collection === 'game' ? (array_values(array_filter(self::GAME_DETAILS, fn ($f) => blank($entry->get($f)) && ! ($f === 'release_date' && filled($entry->get('release_year'))))) ?: null) : null,
@@ -494,6 +510,10 @@ class SiteDataGenerator
                 if (trim(strip_tags($html)) !== '' && LanguageDetector::matches($heading.' '.strip_tags($html), $site->language())) {
                     $sections[$def['key']] = ['heading' => $heading ?: null, 'html' => $html];
                 }
+            }
+            $summary = Str::limit(trim(strip_tags((string) ($res[$entry->slug]['_summary'] ?? ''))), 220, '');
+            if (blank($entry->summary) && $summary !== '' && LanguageDetector::matches($summary, $site->language())) {
+                $entry->update(['summary' => SeoRules::stripClaims($summary, $facts)]);
             }
             if ($entry->collection === 'game' && is_array($res[$entry->slug]['_data'] ?? null)) {
                 $this->fillGameData($entry, $res[$entry->slug]['_data']);

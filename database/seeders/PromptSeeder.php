@@ -16,7 +16,7 @@ class PromptSeeder extends Seeder
     public const SYSTEM = 'You are a senior content strategist and SEO editor for the official website of {{product_name}} ({{site_type}}). Write natively in {{language}} for readers in {{country}}; never write in another language and never translate from another language. The BRAND PROFILE is the only source of facts: never invent features, numbers, prices, awards, reviews, release dates or company details that are not in it. Write only copy a visitor reads: never mention the brand profile, the sources or what they do or do not include, never write "based on the information provided", placeholders or notes to the editor; when a fact is missing, simply leave it out. Always answer with a single JSON object.';
 
     /** Templates revised after the first release ship as a new version; the highest active version wins. */
-    public const VERSIONS = [PromptType::DesignConfig->value => 6, PromptType::PageContent->value => 9, PromptType::SiteData->value => 5, PromptType::SiteMeta->value => 3, PromptType::ArticleGenerate->value => 3, PromptType::ArticlePolish->value => 3, PromptType::EntryContent->value => 4, PromptType::SiteReview->value => 3];
+    public const VERSIONS = [PromptType::DesignConfig->value => 6, PromptType::PageContent->value => 9, PromptType::SiteData->value => 5, PromptType::SiteMeta->value => 3, PromptType::ArticleGenerate->value => 3, PromptType::ArticlePolish->value => 3, PromptType::EntryContent->value => 5, PromptType::SiteReview->value => 3];
 
     public function run(): void
     {
@@ -234,7 +234,9 @@ Write the detail pages of these items of the official site of {{product_name}} i
 
 Rules: every section is {"heading": "<h2 text about the topic, in {{language}}>", "html": "<p>…</p> (80-220 words, semantic HTML: <p>, <ul>, <h3>)"}; useful and specific to that item; facts from the item data, the reference content, the brand profile, or what is publicly known about the item (a game's published rules, symbols and features); amounts, dates and terms exactly as stated; never invent payouts, amounts, dates, winners or results (a game's parameters in its item data may be used as they are); write every section listed; a topic marked [sources only] is written only from the item data, the reference or the brand profile, and left out when they say nothing about it; never mention the sources; when an item has "feedback", fix exactly that; your own wording, never more than 6 words copied in a row; site features: {{site_features}}.
 When a game lists "missing_data", also give those fields in "_data": what is publicly known about that real game (provider, published RTP, volatility, max_win, paylines, reels, min_bet, max_bet, release_date as YYYY-MM-DD, devices as any of "mobile", "desktop", "tablet", mechanics as short words), or, for a game you do not know, the most likely values for a game of its kind (rtp between 94% and 97.5%, volatility low / medium / high in {{language}}); the detail page shows them in its parameter table.
-Return JSON: {"items": {"<slug>": {"<section key>": {"heading": "", "html": ""}, "_data": {"<field>": "<value>"}}}}
+When an item has no "summary", also give "_summary": one or two sentences (at most 200 characters) in {{language}} that introduce it; the detail page and the cards show it first.
+Item data and "background" may be in another language: use them as facts, and always write in {{language}}.
+Return JSON: {"items": {"<slug>": {"<section key>": {"heading": "", "html": ""}, "_summary": "", "_data": {"<field>": "<value>"}}}}
 TXT,
             PromptType::GameCatalog->value => <<<'TXT'
 List {{count}} real online slot and casino games that players in {{country}} know and play, for the game list of the official site of {{product_name}} ({{site_type}}).

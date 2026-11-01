@@ -717,4 +717,23 @@ class GameSiteTest extends TestCase
         $library->localize($other);
         $this->assertSame('Alta', $other->entries()->where('slug', 'gates-of-olympus')->first()->get('volatility'));
     }
+
+    public function test_library_games_get_their_detail_copy_even_when_kept_from_an_earlier_run(): void
+    {
+        $copy = ['heading' => 'Como funciona o Double Fortune', 'html' => '<p>Double Fortune é um slot da PG Soft com tema de sorte chinesa, símbolos dourados e rodadas grátis que deixam cada giro mais animado.</p>'];
+        $this->fakeAi(['entry_content' => ['items' => ['double-fortune' => ['details' => $copy, '_summary' => 'Slot da PG Soft com tema de sorte e rodadas grátis.']]]]);
+        LibraryGame::create(['key' => 'doublefortune', 'title' => 'Double Fortune', 'provider' => 'PG Soft', 'source' => 'import', 'is_active' => true,
+            'data' => ['provider' => 'PG Soft', 'description' => '双喜临门是一款以中国传统喜庆为主题的老虎机。', 'images' => ['library/x.jpg']]]);
+        $site = $this->gameSite();
+        $site->update(['structure' => SiteStructure::choose($site, $this->positioning())]);
+        $site = $site->fresh(['domain', 'brandProfile']);
+        $site->entries()->create(['collection' => 'game', 'slug' => 'double-fortune', 'title' => 'Double Fortune', 'source' => 'library', 'data' => ['provider' => 'PG Soft', 'description' => '双喜临门']]);
+
+        app(SiteDataGenerator::class)->generate($site, 'Galaxy Run', [], 'none');
+
+        $game = $site->entries()->where('slug', 'double-fortune')->first();
+        $this->assertSame('Slot da PG Soft com tema de sorte e rodadas grátis.', $game->summary, 'a library game kept from before gets its summary');
+        $this->assertNotEmpty($game->sections);
+        Http::assertSent(fn ($r) => str_contains((string) $r->body(), 'Write the detail pages') && str_contains((string) $r->body(), 'background') && ! str_contains((string) $r->body(), 'library\\/x.jpg'));
+    }
 }
