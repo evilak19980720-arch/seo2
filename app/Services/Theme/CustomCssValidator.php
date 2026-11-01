@@ -114,10 +114,12 @@ class CustomCssValidator
             }
             $decls['color'] = $text;
             $decls += [
-                '--c-text' => $text, '--c-link' => $text, '--c-muted' => Color::mix($text, $bg, 0.22),
+                '--c-text' => $text, '--c-link' => $text, '--c-muted' => Color::ensureContrast(Color::mix($text, $bg, 0.22), $bg, 4.5),
                 '--c-bg' => $bg, '--c-surface' => Color::mix($bg, $text, 0.08), '--line' => Color::mix($bg, $text, 0.16),
                 // Outline buttons keep the brand colour only where it stands out on this background.
                 '--c-outline' => Color::contrast($colors['primary'] ?? $text, $bg) >= 3 ? ($colors['primary'] ?? $text) : $text,
+                // Highlighted words (footer column titles, marks) keep the accent only where it is readable here.
+                '--c-hi' => Color::ensureContrast($colors['accent'] ?? $text, $bg, 4.5),
             ];
             // A token redefined here would also change this rule's own values ("background:var(--c-text)" next to
             // "--c-text:#fff" paints the background white): spell out the colour the AI meant, the one from outside.

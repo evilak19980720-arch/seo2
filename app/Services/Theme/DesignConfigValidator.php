@@ -50,6 +50,9 @@ class DesignConfigValidator
         }
         if (Color::contrast($colors['text'], $colors['surface']) < $min) {
             $colors['surface'] = Color::mix($colors['background'], $colors['text'], 0.04);
+            if (Color::contrast($colors['text'], $colors['surface']) < $min) {
+                $colors['surface'] = $colors['background'];
+            }
             $this->repaired[] = 'colors.surface contrast too low, adjusted';
         }
         $colors['on_primary'] = Color::readableOn($colors['primary']);

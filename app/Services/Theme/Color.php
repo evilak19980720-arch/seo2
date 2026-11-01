@@ -72,7 +72,8 @@ class Color
         if (self::contrast($fg, $bg) >= $min) {
             return $fg;
         }
-        $target = self::luminance($bg) > 0.4 ? '#000000' : '#ffffff';
+        // Towards whichever of black and white stands out more on this background (mid tones need black).
+        $target = self::contrast('#000000', $bg) >= self::contrast('#ffffff', $bg) ? '#000000' : '#ffffff';
         for ($w = 0.1; $w <= 1.0001; $w += 0.1) {
             $candidate = self::mix($fg, $target, $w);
             if (self::contrast($candidate, $bg) >= $min) {

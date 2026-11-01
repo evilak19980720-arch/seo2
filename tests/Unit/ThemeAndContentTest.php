@@ -8,6 +8,7 @@ use App\Services\Content\Similarity;
 use App\Services\Render\HtmlSanitizer;
 use App\Services\Render\InternalLinker;
 use App\Services\Render\SeoHead;
+use App\Services\Render\SiteRenderer;
 use App\Services\Theme\Color;
 use App\Services\Theme\CustomCssValidator;
 use Tests\TestCase;
@@ -29,6 +30,58 @@ class ThemeAndContentTest extends TestCase
     {
         $fixed = Color::ensureContrast('#cccccc', '#ffffff');
         $this->assertGreaterThanOrEqual(4.5, Color::contrast($fixed, '#ffffff'));
+
+        // Mid tones (where white can never reach 4.5:1) are repaired towards black, not left unreadable.
+        foreach (['#a3a3a3', '#8a8a8a', '#40bcbd', '#e08a1e', '#ff5ce0'] as $bg) {
+            $this->assertGreaterThanOrEqual(4.5, Color::contrast(Color::ensureContrast('#ffffff', $bg), $bg), $bg);
+        }
+    }
+
+    /** Footer, stage and button colours stay readable whatever palette a reference gives (any footer variant). */
+    public function test_contrast_tokens_keep_every_footer_and_stage_colour_readable(): void
+    {
+        mt_srand(7);
+        $hex = fn () => sprintf('#%06x', mt_rand(0, 0xffffff));
+        $grey = array_map(fn ($v) => sprintf('#%02x%02x%02x', $v, $v, $v), range(0, 255, 8));
+        foreach ([...$grey, ...array_map(fn () => $hex(), range(1, 300))] as $i => $secondary) {
+            $primary = $hex();
+            $onPrimary = Color::readableOn($primary);
+            $primary = Color::ensureContrast($primary, $onPrimary, 4.5);
+            $c = ['primary' => $primary, 'on_primary' => $onPrimary, 'secondary' => $secondary, 'accent' => $hex(), 'surface' => '#f8fafc', 'muted' => $hex()];
+            preg_match_all('/--c-([a-z0-9-]+):(#[0-9a-f]{6})/', SiteRenderer::contrastTokens($c), $m);
+            $t = array_combine($m[1], $m[2]);
+
+            foreach (['secondary', 'deep'] as $bg) {
+                [$on, $muted, $hi] = [$t[$bg === 'deep' ? 'on-deep' : 'on-secondary'], $t["{$bg}-muted"], $t["{$bg}-hi"]];
+                $this->assertGreaterThanOrEqual(7, Color::contrast($on, $t[$bg]), "{$secondary}: {$bg} text");
+                foreach ([$t[$bg], Color::mix($t[$bg], $on, 0.08)] as $under) {
+                    $this->assertGreaterThanOrEqual(4.5, Color::contrast($muted, $under), "{$secondary}: {$bg} muted");
+                    $this->assertGreaterThanOrEqual(4.5, Color::contrast($hi, $under), "{$secondary}: {$bg} highlight");
+                }
+            }
+            $this->assertGreaterThanOrEqual(4.5, Color::contrast($t['surface-muted'], '#f8fafc'));
+            $this->assertGreaterThanOrEqual(4.5, Color::contrast($onPrimary, $t['primary-deep']), 'brand panel gradient end');
+            $this->assertGreaterThanOrEqual(4.5, Color::contrast($onPrimary, $t['primary-2']), 'gradient button end');
+            $onAccent = Color::readableOn($c['accent']);
+            $this->assertGreaterThanOrEqual(4.5, Color::contrast($onAccent, $t['accent-button']), 'accent button');
+            $this->assertGreaterThanOrEqual(4.5, Color::contrast($onAccent, $t['accent-deep']), 'accent button gradient end');
+        }
+    }
+
+    public function test_footer_text_never_relies_on_opacity(): void
+    {
+        $css = file_get_contents(resource_path('theme/base.css'));
+        foreach (glob(resource_path('theme/{variants/footer--*,frames/*,skins/*}.css'), GLOB_BRACE) as $file) {
+            $css .= file_get_contents($file);
+        }
+        preg_match_all('/([^{}]*\.footer[^{}]*)\{([^}]*)\}/', $css, $rules, PREG_SET_ORDER);
+        foreach ($rules as [$all, $selector, $body]) {
+            if (str_contains($selector, '::')) {
+                continue; // decorative marks (the fold chevron) may be dimmed
+            }
+            $this->assertDoesNotMatchRegularExpression('/(^|;)opacity:/', $body, trim($selector));
+        }
+        $this->assertStringNotContainsString('.footer--dark{background', $css, 'the dark footer gets its own text colour from --c-deep');
     }
 
     public function test_sanitizer_strips_dangerous_markup(): void
