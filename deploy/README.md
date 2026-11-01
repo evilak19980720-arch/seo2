@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 | 配置 | PHP（内存、上传、opcache、FPM 进程数按内存计算）；MySQL 与 Redis 只监听本机并设密码 |
 | 代码 | 克隆到 `/var/www/site-network`，`composer install`，生成 `APP_KEY` |
 | 验收工具 | Node 22、Lighthouse、Chrome 与 chrome-headless-shell（`/opt/chrome`） |
-| 初始化 | `php artisan app:install --config=...`：写 `.env`、迁移、默认提示词、管理员、全局配置 |
+| 初始化 | `php artisan app:install --config=...`：写 `.env`、迁移、默认提示词、默认游戏库（214 款游戏、6 家厂商）、管理员、全局配置 |
 | 证书 | 后台域名的 Cloudflare Origin 证书（或自签） |
 | Nginx | 后台域名走 PHP，品牌域名直接读静态文件；Cloudflare 真实 IP |
 | 守护进程 | Supervisor：`generation` 队列（建站）与 `content,default` 队列（文章、重建），进程数按 CPU/内存计算 |
@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 
 1. **DNS**：没填 Cloudflare Token 的话，在 Cloudflare 把后台域名的 A 记录指向服务器 IP，打开橙色云，SSL/TLS 选「完全」。
 2. **登录后台** `https://后台域名/admin`，首次登录绑定两步验证，修改初始密码。
-3. **全局配置**：Cloudflare Token、AI 服务商、Google 服务账号、发布配额。
+3. **全局配置**：Cloudflare Token、AI 服务商、Google 服务账号、发布配额。默认游戏库的图片存在 OSS 上（`library/` 路径），OSS 要配置成同一个 bucket，游戏图片才能显示。
 4. 填好 Cloudflare Token 后，把后台的自签证书换成正式证书：`sudo sitectl cert`。
 5. **域名管理** 导入域名，**网站管理** 新建站点、生成网站。品牌域名的证书和 DNS 由平台自动处理，不需要动服务器。
 
