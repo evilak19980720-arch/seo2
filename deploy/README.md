@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 | 配置 | PHP（内存、上传、opcache、FPM 进程数按内存计算）；MySQL 与 Redis 只监听本机并设密码 |
 | 代码 | 克隆到 `/var/www/site-network`，`composer install`，生成 `APP_KEY` |
 | 验收工具 | Node 22、Lighthouse、Chrome 与 chrome-headless-shell（`/opt/chrome`） |
-| 初始化 | `php artisan app:install --config=...`：写 `.env`、迁移、默认提示词、默认游戏库（214 款游戏、6 家厂商）、管理员、全局配置 |
+| 初始化 | `php artisan app:install --config=...`：写 `.env`、迁移、默认提示词、默认游戏库（200 款游戏、6 家厂商）、管理员、全局配置 |
 | 证书 | 后台域名的 Cloudflare Origin 证书（或自签） |
 | Nginx | 后台域名走 PHP，品牌域名直接读静态文件；Cloudflare 真实 IP |
 | 守护进程 | Supervisor：`generation` 队列（建站）与 `content,default` 队列（文章、重建），进程数按 CPU/内存计算 |
