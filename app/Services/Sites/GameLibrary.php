@@ -15,11 +15,9 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * The shared game library (游戏库). Every site's reference games go in;
- * a site whose reference shows too few games draws more from it (its own
- * mix and order), and when the library is short too, the AI lists real
- * popular games for the site's market, which join the library for the
- * next sites.
+ * The shared game library (游戏库), filled by the admin (imports, edits).
+ * Every site's game list is drawn from it: its own number of games and its
+ * own mix and order. Reference-site games are never added.
  */
 class GameLibrary
 {
@@ -29,10 +27,7 @@ class GameLibrary
     /** Words shown on the site that a library game carries in the language it was collected in. */
     public const TEXT_FIELDS = ['themes', 'mechanics', 'series', 'volatility'];
 
-    /** Rows the admin added (by hand or by an import): later collection never changes them. */
-    public const PROTECTED = ['manual', 'import'];
-
-    public function __construct(protected AiManager $ai, protected SiteDataGenerator $data) {}
+    public function __construct(protected AiManager $ai) {}
 
     /**
      * Imports a catalogue file (games and providers with their pictures embedded as data URIs), e.g.
@@ -144,46 +139,9 @@ class GameLibrary
         return $added;
     }
 
-    /** Adds a site's games to the library; known games only get the fields and cover they lack. Manual ones are left as they are. */
-    public function collect(Site $site, Collection $games): int
-    {
-        $added = 0;
-        foreach ($games as $game) {
-            $key = LibraryGame::keyFor($game->title);
-            if ($key === '' || mb_strlen($key) < 3) {
-                continue;
-            }
-            $shared = array_intersect_key((array) $game->data, array_flip(self::SHARED));
-            $row = LibraryGame::firstWhere('key', $key);
-            if (! $row) {
-                LibraryGame::create(['key' => $key, 'title' => $game->title, 'provider' => is_string($shared['provider'] ?? null) ? $shared['provider'] : null,
-                    'data' => $shared, 'image' => $game->image, 'source' => 'reference', 'site_id' => $site->id, 'is_active' => true]);
-                $added++;
-
-                continue;
-            }
-            if (in_array($row->source, self::PROTECTED, true)) {
-                continue;
-            }
-            $data = (array) $row->data;
-            foreach ($shared as $field => $value) {
-                if (blank($data[$field] ?? null)) {
-                    $data[$field] = $value;
-                }
-            }
-            $row->fill(['data' => $data, 'provider' => $row->provider ?: ($data['provider'] ?? null), 'image' => $row->image ?: $game->image]);
-            if ($row->source === 'ai' && $game->image) {
-                $row->source = 'reference';
-            }
-            $row->isDirty() && $row->save();
-        }
-
-        return $added;
-    }
-
     /**
-     * Games for a site that has fewer than it should: from the library first (the site's own draw,
-     * pictured games first), then listed by the AI. Each becomes an entry of the site.
+     * Games for a site from the library (the site's own weighted draw). Each becomes an entry of
+     * the site; when the library has too few, the site gets what there is.
      *
      * @return Collection<int, Entry> the entries added
      */
@@ -199,9 +157,6 @@ class GameLibrary
         $pool = LibraryGame::where('is_active', true)->get()->reject(fn ($g) => isset($have[$g->key]))
             ->sortByDesc(fn ($g) => (hexdec(substr(md5($seed.'|'.$g->key), 0, 12)) / 0xFFFFFFFFFFFF + 1e-12) ** (1 / self::weight($g)))->values();
         $picked = $pool->take($need);
-        if ($picked->count() < $need) {
-            $picked = $picked->merge($this->listByAi($site, $need - $picked->count(), $have->keys()->merge($picked->pluck('key'))->all()));
-        }
 
         $added = collect();
         $sort = (int) $site->entries()->where('collection', 'game')->max('sort') + 1;
@@ -325,46 +280,6 @@ class GameLibrary
         if ($data !== (array) $entry->data) {
             $entry->update(['data' => $data]);
         }
-    }
-
-    /**
-     * Real games popular in the site's market, listed by the AI (names, providers, parameters), kept
-     * in the library for the next sites.
-     *
-     * @param  array<int, string>  $exclude  library keys the site already has
-     * @return Collection<int, LibraryGame>
-     */
-    public function listByAi(Site $site, int $count, array $exclude = []): Collection
-    {
-        try {
-            $res = $this->ai->prompt(PromptType::GameCatalog, [
-                'count' => min(40, $count + 6),
-                'exclude' => implode(', ', array_slice(LibraryGame::whereIn('key', $exclude)->pluck('title')->all(), 0, 80)) ?: 'none',
-                'game_types' => SiteDataGenerator::vocabulary('game_types'),
-                'game_themes' => SiteDataGenerator::vocabulary('game_themes'),
-            ], $site)->json();
-        } catch (Throwable $e) {
-            return collect();
-        }
-        $exclude = array_flip($exclude);
-        $out = collect();
-        foreach (array_filter((array) ($res['games'] ?? []), 'is_array') as $item) {
-            $title = Str::limit(trim(strip_tags((string) ($item['title'] ?? ''))), 120, '');
-            $key = LibraryGame::keyFor($title);
-            if ($title === '' || mb_strlen($key) < 3 || isset($exclude[$key]) || $out->contains('key', $key)) {
-                continue;
-            }
-            $data = array_intersect_key($this->data->cleanData('game', $item, ''), array_flip(self::SHARED));
-            $row = LibraryGame::firstOrCreate(['key' => $key], ['title' => $title, 'provider' => $data['provider'] ?? null, 'data' => $data, 'source' => 'ai', 'site_id' => $site->id, 'is_active' => true]);
-            if ($row->is_active) {
-                $out->push($row);
-            }
-            if ($out->count() >= $count) {
-                break;
-            }
-        }
-
-        return $out;
     }
 
     /** How many games a library-only site lists: its own number within config game_site.library_games. */

@@ -301,6 +301,9 @@ class GameSiteTest extends TestCase
             ],
             'entry_content' => ['items' => ['fortune-tiger' => ['details' => ['heading' => 'Sobre o Fortune Tiger', 'html' => '<p>Fortune Tiger é um slot com tema de tigre e rodadas rápidas.</p><p>Pague 5000x a aposta!</p>']]]],
         ]);
+        // The site's games come from the game library, not from the reference site.
+        LibraryGame::create(['key' => 'fortunetiger', 'title' => 'Fortune Tiger', 'provider' => 'PG Soft', 'image' => 'library/ft.png', 'source' => 'import', 'is_active' => true, 'data' => ['provider' => 'PG Soft', 'rtp' => '96.81%']]);
+        LibraryGame::create(['key' => 'gatesofolympus', 'title' => 'Gates of Olympus', 'provider' => 'Pragmatic Play', 'image' => 'library/go.png', 'source' => 'import', 'is_active' => true, 'data' => ['provider' => 'Pragmatic Play']]);
         $site = $this->gameSite(['reference_url' => 'https://ref.test/', 'reference_import_images' => true]);
 
         app(SiteGenerator::class)->run(GenerationTask::create(['site_id' => $site->id, 'type' => 'full']));
@@ -311,19 +314,16 @@ class GameSiteTest extends TestCase
         Http::assertNotSent(fn ($r) => str_contains($r->url(), 'cadastro'));
 
         $tiger = $site->entries()->where('slug', 'fortune-tiger')->first();
-        $this->assertSame('PG Soft', $tiger->get('provider'));
-        $this->assertSame(['hot'], $tiger->tags(), 'unknown tags are dropped');
-        $this->assertSame('96.81%', $tiger->get('rtp'), 'a game parameter may come from what is known about the game');
-        $this->assertNotNull($tiger->image, 'image matched by the tile name');
+        $this->assertSame(['library', 'PG Soft', '96.81%', 'library/ft.png'], [$tiger->source, $tiger->get('provider'), $tiger->get('rtp'), $tiger->image]);
         $this->assertStringNotContainsString('5000x', $tiger->sections['details']['html']);
-        $this->assertNotNull($site->entries()->where('slug', 'gates-of-olympus')->value('image'));
+        $this->assertSame(['fortune-tiger', 'gates-of-olympus'], $site->entries()->where('collection', 'game')->orderBy('slug')->pluck('slug')->all(), 'only library games');
+        $this->assertSame(2, LibraryGame::count(), 'reference games do not join the library');
 
         // Collected cards keep name, picture and link together; items take the stored picture of their own card.
         $cards = $site->referenceItems()->where('kind', 'card')->get()->keyBy('name');
         $this->assertSame('https://ref.test/img/ft.png', $cards['Fortune Tiger']->image_url);
         $this->assertSame('https://ref.test/jogos/fortune-tiger', $cards['Fortune Tiger']->link);
         $this->assertNotNull($cards['Fortune Tiger']->image_path);
-        $this->assertSame($cards['Fortune Tiger']->image_path, $tiger->image);
         $this->assertTrue($site->referenceItems()->whereNull('image_path')->doesntExist(), 'every collected picture is uploaded');
 
         $promo = $site->entries()->where('collection', 'promotion')->first();
@@ -534,31 +534,20 @@ class GameSiteTest extends TestCase
         $this->assertSame('18 ans et plus. Jouez pour le plaisir ; pas de jeu d\'argent ici.', $ctx->t('responsible_notice'));
     }
 
-    public function test_sites_with_too_few_games_draw_from_the_game_library_then_the_ai(): void
+    public function test_sites_draw_their_games_only_from_the_game_library(): void
     {
-        $this->fakeAi(['game_catalog' => ['games' => [
-            ['title' => 'Aviator', 'provider' => 'Spribe', 'rtp' => '97%', 'types' => ['crash']],
-            ['title' => 'Fortune Tiger', 'provider' => 'PG Soft'],
-            ['title' => 'Sugar Rush', 'provider' => 'Pragmatic Play', 'rtp' => '150%'],
-        ]]]);
-        $first = $this->gameSite();
-        $first->entries()->create(['collection' => 'game', 'slug' => 'fortune-tiger', 'title' => 'Fortune Tiger', 'image' => 'refs/ft.png', 'source' => 'ai', 'data' => ['provider' => 'PG Soft', 'rtp' => '96.81%', 'tags' => ['hot']]]);
+        $this->fakeAi();
+        LibraryGame::create(['key' => 'fortunetiger', 'title' => 'Fortune Tiger', 'provider' => 'PG Soft', 'image' => 'library/ft.png', 'source' => 'import', 'is_active' => true, 'data' => ['provider' => 'PG Soft', 'rtp' => '96.81%']]);
+        LibraryGame::create(['key' => 'aviator', 'title' => 'Aviator', 'provider' => 'Spribe', 'source' => 'manual', 'is_active' => false, 'data' => ['provider' => 'Spribe']]);
         $library = app(GameLibrary::class);
-        $this->assertSame(1, $library->collect($first, $first->entries()->get()), 'reference games join the library');
-        $this->assertSame(0, $library->collect($first, $first->entries()->get()), 'once');
-        $row = LibraryGame::first();
-        $this->assertSame(['fortunetiger', 'PG Soft', 'refs/ft.png'], [$row->key, $row->provider, $row->image]);
-        $this->assertArrayNotHasKey('tags', $row->data, 'site tags stay on the site');
+        $site = $this->gameSite();
 
-        // A site without games: the library game first, then real games listed by the AI (the duplicate dropped).
-        $second = $this->gameSite(['domain' => 'second.test']);
-        $added = $library->fill($second, 3);
-        $this->assertSame(['Fortune Tiger', 'Aviator', 'Sugar Rush'], $added->pluck('title')->all());
-        $this->assertSame('refs/ft.png', $added[0]->image);
-        $this->assertSame('library', $added[0]->source);
-        $this->assertNull($added[2]->get('rtp'), 'implausible parameters are dropped');
-        $this->assertTrue(LibraryGame::where('key', 'aviator')->where('source', 'ai')->exists(), 'AI games join the library for the next sites');
-        $this->assertSame([], $library->fill($second, 3)->filter(fn ($e) => $e->title === 'Fortune Tiger')->all(), 'a site never gets a game twice');
+        $added = $library->fill($site, 3);
+        $this->assertSame(['Fortune Tiger'], $added->pluck('title')->all(), 'only active library games, nothing invented when the library is short');
+        $this->assertSame(['library/ft.png', 'library', '96.81%'], [$added[0]->image, $added[0]->source, $added[0]->get('rtp')]);
+        $this->assertCount(0, $library->fill($site, 3), 'a site never gets a game twice');
+        $this->assertSame(2, LibraryGame::count(), 'drawing never adds to the library');
+        Http::assertNotSent(fn ($r) => str_contains((string) $r->body(), 'real online slot and casino games'));
     }
 
     public function test_game_centre_explains_itself_while_the_site_has_almost_no_games(): void
@@ -600,12 +589,6 @@ class GameSiteTest extends TestCase
         $this->assertSame(['Gates of Olympus', 'import', '96.5%', '6', '100', '2021', ['免费旋转', '百搭符号']], [$game->title, $game->source, $game->data['rtp'], $game->data['reels'], $game->data['paylines'], $game->data['release_year'], $game->data['mechanics']]);
         $this->assertNotNull($game->image);
         $this->assertCount(1, $game->data['images']);
-
-        // Collection never overwrites imported games.
-        $other = $this->gameSite(['domain' => 'other.test']);
-        $other->entries()->create(['collection' => 'game', 'slug' => 'gates-of-olympus', 'title' => 'Gates of Olympus', 'source' => 'ai', 'data' => ['rtp' => '90%']]);
-        $library->collect($other, $other->entries()->get());
-        $this->assertSame('96.5%', $game->fresh()->data['rtp']);
 
         $site = $this->gameSite();
         $added = $library->fill($site, 1);
@@ -675,7 +658,7 @@ class GameSiteTest extends TestCase
         $this->assertSame($game->image, LibraryGame::first()->image);
     }
 
-    public function test_by_default_the_game_list_is_drawn_from_the_library_and_reference_games_only_join_it(): void
+    public function test_the_game_list_is_drawn_from_the_library_and_reference_games_are_ignored(): void
     {
         $this->fakeAi(['site_data' => ['game' => [
             ['title' => 'Ref Only Slot', 'slug' => 'ref-only-slot', 'summary' => 'Slot do site de referência.', 'provider' => 'PG Soft'],
@@ -694,7 +677,7 @@ class GameSiteTest extends TestCase
         $this->assertLessThanOrEqual(40, $count);
         $this->assertCount($count, $games, 'the site lists its own number of library games');
         $this->assertFalse($games->contains('title', 'Ref Only Slot'), 'reference games are not listed');
-        $this->assertTrue(LibraryGame::where('key', 'refonlyslot')->exists(), 'but they join the library');
+        $this->assertFalse(LibraryGame::where('key', 'refonlyslot')->exists(), 'nor added to the library');
         $this->assertTrue($games->every(fn ($g) => $g->source === 'library'));
 
         // Stable on regeneration: the drawn games stay.
@@ -704,12 +687,6 @@ class GameSiteTest extends TestCase
         // Sites draw different numbers and mixes.
         $counts = collect(range(1, 40))->map(fn ($i) => GameLibrary::siteCount((new Site)->forceFill(['id' => $i])))->unique();
         $this->assertGreaterThan(10, $counts->count());
-
-        // With the switch on, the reference's own games are listed.
-        $own = $this->gameSite(['domain' => 'own.test', 'reference_games' => true]);
-        $own->update(['structure' => SiteStructure::choose($own, $this->positioning())]);
-        app(SiteDataGenerator::class)->generate($own->fresh(['domain', 'brandProfile']), 'Galaxy Run', [], 'none');
-        $this->assertTrue($own->entries()->where('collection', 'game')->where('title', 'Ref Only Slot')->where('source', 'ai')->exists());
     }
 
     public function test_library_games_show_their_words_in_the_site_language(): void

@@ -138,6 +138,15 @@ class SiteDataGenerator
         // Cards collected with their stored pictures (ReferenceLibrary) first; the crawl's own cards otherwise.
         $library = ReferenceLibrary::cards($site);
         $tiles = self::tiles($library->isNotEmpty() ? $library : collect($pages)->flatMap(fn ($p) => $p['cards'] ?? []));
+        // Games always come from the admin's game library, never from the reference site.
+        $hasGames = in_array('game', $collections, true);
+        $collections = array_values(array_diff($collections, ['game']));
+        if ($collections === []) {
+            $added = $this->topUpGames($site);
+            $this->writeSections($site, $added, $facts, $pages, $features);
+
+            return $added->count();
+        }
 
         try {
             $res = $this->ai->prompt(PromptType::SiteData, [
@@ -153,7 +162,7 @@ class SiteDataGenerator
         } catch (Throwable $e) {
             $this->notes[] = '站点数据生成失败：'.Str::limit($e->getMessage(), 150);
             // The site's games still come from the game library (or the AI list) rather than an empty game centre.
-            $added = in_array('game', $collections, true) ? $this->topUpGames($site, collect()) : collect();
+            $added = $hasGames ? $this->topUpGames($site) : collect();
             $this->writeSections($site, $added, $facts, $pages, $features);
 
             return $added->count();
@@ -163,18 +172,13 @@ class SiteDataGenerator
         $saved = collect();
         foreach ($collections as $collection) {
             $items = is_array($res[$collection] ?? null) ? $res[$collection] : [];
-            if ($collection === 'game' && ! $site->reference_games) {
-                // Library-only game list: the reference's games join the game library, the site draws its own list.
-                $this->collectReferenceGames($site, $items, $facts, $tiles, $known);
-                $items = [];
-            }
             $kept = $this->saveCollection($site, $collection, $items, $facts, $tiles, $known);
             $saved = $saved->merge($kept);
             $this->notes[] = ($type['collections'][$collection]['label'] ?? $collection).'：'.$kept->count().' 条';
         }
 
-        if (in_array('game', $collections, true)) {
-            $saved = $saved->merge($this->topUpGames($site, $saved->where('collection', 'game')));
+        if ($hasGames) {
+            $saved = $saved->merge($this->topUpGames($site));
         }
 
         $this->writeSections($site, $saved->filter(fn (Entry $e) => $e->source !== 'manual')->values(), $facts, $pages, $features);
@@ -183,23 +187,17 @@ class SiteDataGenerator
     }
 
     /**
-     * The site's reference games join the shared game library; a site with fewer than "min_games"
-     * games gets more from the library, then from the AI's list of real popular games, up to "target_games".
+     * The site's games, drawn from the admin's game library (each site its own number, 20–40 by
+     * default, and its own mix). Reference-site games are not used and do not join the library.
      *
-     * @return Collection<int, Entry> games added
+     * @return Collection<int, Entry> games and providers added
      */
-    protected function topUpGames(Site $site, Collection $games): Collection
+    protected function topUpGames(Site $site): Collection
     {
         $library = app(GameLibrary::class);
-        if (($new = $library->collect($site, $games->where('source', 'ai'))) > 0) {
-            $this->notes[] = "游戏库：新增 {$new} 款";
-        }
         $count = $site->entries()->where('collection', 'game')->count();
-        // Library-only sites: their own number of games (20–40, drawn once per site); otherwise a top-up of a short reference list.
-        [$min, $target] = $site->reference_games
-            ? [(int) config('game_site.min_games', 12), (int) config('game_site.target_games', 24)]
-            : array_fill(0, 2, GameLibrary::siteCount($site));
-        if ($count >= $min) {
+        $target = GameLibrary::siteCount($site);
+        if ($count >= $target) {
             $library->localize($site);
 
             return collect();
@@ -207,29 +205,10 @@ class SiteDataGenerator
         $added = $library->fill($site, $target - $count);
         $providers = $library->fillProviders($site);
         $library->localize($site);
-        $this->notes[] = ($site->reference_games ? '参考网站游戏不足（'.$count.' 款），从游戏库 / AI 补充 ' : '从游戏库抽取游戏 ').$added->count().' 款'.($providers->isNotEmpty() ? '，厂商 '.$providers->count().' 家' : '');
+        $this->notes[] = '从游戏库抽取游戏 '.$added->count().' 款'.($providers->isNotEmpty() ? '，厂商 '.$providers->count().' 家' : '')
+            .($count + $added->count() < $target ? '（游戏库可用的游戏不够 '.$target.' 款，请在「游戏库」补充）' : '');
 
         return $added->merge($providers);
-    }
-
-    /** The reference's games, cleaned and with their matched pictures, added to the game library only. */
-    protected function collectReferenceGames(Site $site, array $items, string $facts, Collection $tiles, Collection $known): void
-    {
-        $factsLower = mb_strtolower($facts);
-        $games = collect();
-        foreach (array_slice(array_filter($items, 'is_array'), 0, self::MAX_ITEMS['game']) as $item) {
-            $title = Str::limit(trim(strip_tags((string) ($item['title'] ?? ''))), 120, '');
-            if ($title === '') {
-                continue;
-            }
-            $games->push(new Entry([
-                'collection' => 'game', 'title' => $title, 'data' => $this->cleanData('game', $item, $factsLower),
-                'image' => $site->reference_import_images ? $this->image($site, $title, (string) ($item['image'] ?? ''), $tiles, $known, $item['tile'] ?? null) : null,
-            ]));
-        }
-        if (($new = app(GameLibrary::class)->collect($site, $games)) > 0) {
-            $this->notes[] = "参考网站游戏收入游戏库：新增 {$new} 款";
-        }
     }
 
     /** @return Collection<int, Entry> */
