@@ -8,6 +8,7 @@ use App\Filament\Resources\Sites\RelationManagers\ReferenceItemsRelationManager;
 use App\Models\GenerationTask;
 use App\Models\GoneUrl;
 use App\Models\LibraryGame;
+use App\Models\LibraryProvider;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\Render\MediaPublisher;
@@ -19,6 +20,7 @@ use App\Services\Sites\SiteGenerator;
 use App\Services\Sites\SiteStructure;
 use App\Services\Theme\DesignConfigValidator;
 use App\Support\Media;
+use Database\Seeders\GameLibrarySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Lang;
@@ -613,6 +615,28 @@ class GameSiteTest extends TestCase
         $this->assertSame(['Pragmatic Play', '2015'], [$providers[0]->title, $providers[0]->get('founded')]);
         $this->assertNotNull($providers[0]->image);
         $this->assertCount(0, $library->fillProviders($site), 'once');
+    }
+
+    public function test_a_fresh_install_seeds_the_shipped_game_library_once(): void
+    {
+        $file = sys_get_temp_dir().'/game-library-'.uniqid().'.json.gz';
+        file_put_contents($file, gzencode(json_encode(['source' => 'gambl.com',
+            'providers' => [['name' => 'Pragmatic Play', 'founded' => '2015']],
+            'games' => [['title' => 'Sweet Bonanza', 'provider' => 'Pragmatic Play', 'rtp' => '96.48%']]])));
+        GameLibrarySeeder::$path = $file;
+
+        try {
+            $this->seed(GameLibrarySeeder::class);
+            $this->assertSame(['Sweet Bonanza'], LibraryGame::pluck('title')->all());
+            $this->assertSame(['Pragmatic Play'], LibraryProvider::pluck('name')->all());
+
+            LibraryGame::first()->update(['title' => 'Sweet Bonanza (edited)']);
+            $this->seed(GameLibrarySeeder::class);
+            $this->assertSame(['Sweet Bonanza (edited)'], LibraryGame::pluck('title')->all(), 're-seeding leaves an existing library alone');
+        } finally {
+            GameLibrarySeeder::$path = '';
+            unlink($file);
+        }
     }
 
     public function test_by_default_the_game_list_is_drawn_from_the_library_and_reference_games_only_join_it(): void
