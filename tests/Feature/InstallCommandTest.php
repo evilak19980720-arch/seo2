@@ -17,6 +17,13 @@ class InstallCommandTest extends TestCase
         $this->assertStringContainsString('fastcgi_pass unix:/run/php/php8.5-fpm.sock;', $nginx);
         // Nginx rejects an unquoted regex containing {n}.
         $this->assertStringContainsString('location ~ "^/(_t|x[0-9a-f]{6})/ad$"', $nginx);
+        $this->assertStringNotContainsString('listen 443 ssl;', $nginx, 'no admin HTTPS until the domain has a certificate');
+
+        // Right after install the panel runs on the server IP over plain HTTP.
+        config(['platform.admin_domain' => '203.0.113.7', 'platform.server_ip' => '203.0.113.7']);
+        Artisan::call('app:server-config', ['type' => 'nginx']);
+        $this->assertStringContainsString("listen 80;\n    server_name 203.0.113.7;", Artisan::output());
+
         $this->artisan('app:server-config cron')->expectsOutputToContain('schedule:run')->assertSuccessful();
         $this->artisan('app:server-config apache')->assertFailed();
     }

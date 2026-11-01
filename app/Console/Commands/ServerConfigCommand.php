@@ -26,7 +26,7 @@ class ServerConfigCommand extends Command
 
             return self::FAILURE;
         }
-        $this->output->writeln($config, OutputInterface::OUTPUT_RAW);
+        $this->output->getOutput()->writeln($config, OutputInterface::OUTPUT_RAW);
 
         return self::SUCCESS;
     }

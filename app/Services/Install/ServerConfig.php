@@ -13,6 +13,14 @@ class ServerConfig
         $certs = rtrim(config('platform.certs_path'), '/');
         $php = 'unix:/run/php/php8.5-fpm.sock';
 
+        // The panel answers on plain HTTP too (SSL is optional), and always on the server IP,
+        // which works before any domain points here. HTTPS is added once the admin domain has a certificate.
+        $ip = (string) config('platform.server_ip');
+        $names = implode(' ', array_unique(array_filter([$adminDomain, filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null])));
+        $tls = ! filter_var($adminDomain, FILTER_VALIDATE_IP) && is_file("{$certs}/{$adminDomain}.pem")
+            ? "\n    listen 443 ssl;\n    http2 on;\n    ssl_certificate     {$certs}/{$adminDomain}.pem;\n    ssl_certificate_key {$certs}/{$adminDomain}.key;"
+            : '';
+
         return <<<NGINX
 # /etc/nginx/conf.d/site-network.conf
 log_format sites '\$host \$remote_addr [\$time_local] "\$request" \$status \$body_bytes_sent "\$http_user_agent"';
@@ -20,13 +28,10 @@ log_format sites '\$host \$remote_addr [\$time_local] "\$request" \$status \$bod
 # Cloudflare sends the visitor IP in CF-Connecting-IP (add all Cloudflare ranges with set_real_ip_from).
 real_ip_header CF-Connecting-IP;
 
-# ---- Admin panel: only on the dedicated admin domain ----
+# ---- Admin panel: only on the admin domain and the server IP ----
 server {
-    listen 443 ssl;
-    http2 on;
-    server_name {$adminDomain};
-    ssl_certificate     {$certs}/{$adminDomain}.pem;
-    ssl_certificate_key {$certs}/{$adminDomain}.key;
+    listen 80;{$tls}
+    server_name {$names};
 
     root {$public};
     index index.php;

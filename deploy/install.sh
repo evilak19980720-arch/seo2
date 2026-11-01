@@ -4,11 +4,12 @@
 #   curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/site-network-platform/deploy/install.sh | sudo bash
 #
 # 无人值守：提前用环境变量给出答案，例如
-#   curl -fsSL .../install.sh | sudo ADMIN_DOMAIN=admin.example.com ADMIN_EMAIL=me@example.com CF_API_TOKEN=xxx bash
+#   curl -fsSL .../install.sh | sudo ADMIN_EMAIL=me@example.com bash
+# 不填 ADMIN_DOMAIN 时后台先用 http://服务器IP/admin，之后用 sitectl domain <域名> 换成域名。
 #
 # 可选环境变量：
 #   ADMIN_DOMAIN  ADMIN_EMAIL  CF_API_TOKEN  CF_ACCOUNT_ID  TIMEZONE(America/Sao_Paulo)
-#   CF_ONLY=yes|no（80/443 只放行 Cloudflare，默认 yes）  INSTALL_LIGHTHOUSE=yes|no（默认 yes）
+#   CF_ONLY=yes|no（80/443 只放行 Cloudflare；用 IP 时固定 no，用域名时默认 yes）  INSTALL_LIGHTHOUSE=yes|no（默认 yes）
 #   REPO  BRANCH  APP_DIR(/var/www/site-network)
 set -Eeuo pipefail
 
@@ -64,17 +65,27 @@ fi
 
 # ---------------------------------------------------------------- 1. 问题
 step "基本信息（直接回车使用默认值）"
-ask ADMIN_DOMAIN "后台域名（如 admin.example.com）"
-[[ "$ADMIN_DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "后台域名格式不对：$ADMIN_DOMAIN"
+SERVER_IP=$(curl -fsS4 --max-time 5 https://api.ipify.org || curl -fsS4 --max-time 5 https://ifconfig.me/ip || hostname -I | awk '{print $1}')
+ask ADMIN_DOMAIN "后台域名（直接回车先用服务器 IP $SERVER_IP，之后可换）" "$SERVER_IP"
 ADMIN_DOMAIN=${ADMIN_DOMAIN,,}
+if [[ "$ADMIN_DOMAIN" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+  USE_IP=yes
+else
+  USE_IP=no
+  [[ "$ADMIN_DOMAIN" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "后台域名格式不对：$ADMIN_DOMAIN"
+fi
 ask ADMIN_EMAIL "管理员邮箱"
 [[ "$ADMIN_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "邮箱格式不对：$ADMIN_EMAIL"
 ask CF_API_TOKEN "Cloudflare API Token（可回车跳过，之后在后台填）"
 CF_ACCOUNT_ID=${CF_ACCOUNT_ID:-}
 if [ -n "$CF_API_TOKEN" ]; then ask CF_ACCOUNT_ID "Cloudflare Account ID（可回车跳过）"; fi
 ask TIMEZONE "系统时区" "America/Sao_Paulo"
-ask CF_ONLY "80/443 只允许 Cloudflare 访问？(yes/no)" "yes"
-if [[ "$CF_ONLY" =~ ^[Yy] ]]; then CF_ONLY=yes; else CF_ONLY=no; fi
+if [ "$USE_IP" = yes ]; then
+  CF_ONLY=no   # 直接用 IP 访问后台，不能只放行 Cloudflare
+else
+  ask CF_ONLY "80/443 只允许 Cloudflare 访问？(yes/no)" "yes"
+  if [[ "$CF_ONLY" =~ ^[Yy] ]]; then CF_ONLY=yes; else CF_ONLY=no; fi
+fi
 INSTALL_LIGHTHOUSE=${INSTALL_LIGHTHOUSE:-yes}
 
 # 密码只生成一次；重跑脚本时沿用
@@ -245,7 +256,6 @@ fi
 
 # ---------------------------------------------------------------- 5. 应用安装
 step "初始化平台（写 .env、迁移、默认数据、管理员）"
-SERVER_IP=$(curl -fsS4 --max-time 5 https://api.ipify.org || curl -fsS4 --max-time 5 https://ifconfig.me/ip || hostname -I | awk '{print $1}')
 GEN_PROCS=$(( CPUS / 2 )); [ "$GEN_PROCS" -lt 1 ] && GEN_PROCS=1; [ "$GEN_PROCS" -gt 4 ] && GEN_PROCS=4
 [ "$MEM_MB" -lt 3500 ] && GEN_PROCS=1
 CONTENT_PROCS=$(( CPUS )); [ "$CONTENT_PROCS" -lt 2 ] && CONTENT_PROCS=2; [ "$CONTENT_PROCS" -gt 8 ] && CONTENT_PROCS=8
@@ -279,7 +289,9 @@ step "后台证书"
 CERTS=$APP_DIR/storage/app/certs
 mkdir -p "$CERTS"
 CERT_NOTE="自签证书（Cloudflare SSL 设为「完全」可用；填好 Token 后执行 sitectl cert $ADMIN_DOMAIN 换成正式证书）"
-if [ -n "$CF_API_TOKEN" ] && sudo -u $APP_USER env HOME=$APP_HOME $PHP artisan app:issue-cert "$ADMIN_DOMAIN" --dns; then
+if [ "$USE_IP" = yes ]; then
+  CERT_NOTE="暂不需要（用 IP 通过 HTTP 访问；换成域名用 sitectl domain <域名>）"
+elif [ -n "$CF_API_TOKEN" ] && sudo -u $APP_USER env HOME=$APP_HOME $PHP artisan app:issue-cert "$ADMIN_DOMAIN" --dns; then
   CERT_NOTE="Cloudflare Origin 证书，DNS 已指向本机（橙色云）"
 else
   openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 \
@@ -400,10 +412,11 @@ ln -sf "$APP_DIR/deploy/sitectl" /usr/local/bin/sitectl
 
 # ---------------------------------------------------------------- 10. 完成
 sleep 3
+if [ "$USE_IP" = yes ]; then ADMIN_URL="http://$ADMIN_DOMAIN/admin"; else ADMIN_URL="https://$ADMIN_DOMAIN/admin（也可用 http://$SERVER_IP/admin）"; fi
 cat > "$SUMMARY" <<EOF
 站群管理平台 · 安装信息（$(date '+%F %T')）
 
-后台地址：  https://$ADMIN_DOMAIN/admin
+后台地址：  $ADMIN_URL
 管理员：    $ADMIN_EMAIL
 初始密码：  $ADMIN_PASS      （首次登录需绑定两步验证，请尽快修改密码）
 后台证书：  $CERT_NOTE
@@ -415,7 +428,7 @@ Redis：     127.0.0.1:6379 / 密码 $REDIS_PASS
 队列进程：  建站 $GEN_PROCS 个，内容 $CONTENT_PROCS 个
 备份目录：  /var/backups/site-network（每天 03:30，保留 7 天）
 
-常用命令：sitectl status | update | logs | restart | backup | doctor | cert <域名>
+常用命令：sitectl status | update | logs | restart | backup | doctor | domain <域名> | cert <域名>
 EOF
 chmod 600 "$SUMMARY"
 
@@ -425,7 +438,10 @@ cat "$SUMMARY"
 echo "=================================================================="
 echo "以上信息已保存到 $SUMMARY"
 echo
-if [ -z "$CF_API_TOKEN" ]; then
+if [ "$USE_IP" = yes ]; then
+  echo "下一步：浏览器打开 http://$SERVER_IP/admin 登录，在 全局配置 填写 Cloudflare Token、AI 服务商等。"
+  echo "        准备好后台域名后执行：sudo sitectl domain admin.你的域名.com"
+elif [ -z "$CF_API_TOKEN" ]; then
   echo "下一步：在 Cloudflare 把 $ADMIN_DOMAIN 的 A 记录指向 $SERVER_IP（开启橙色云，SSL 选「完全」），"
   echo "        然后打开后台 → 全局配置，填写 Cloudflare Token、AI 服务商等。"
 else
