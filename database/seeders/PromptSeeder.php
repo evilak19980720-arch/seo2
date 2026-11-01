@@ -236,6 +236,18 @@ Rules: every section is {"heading": "<h2 text about the topic, in {{language}}>"
 When a game lists "missing_data", also give those fields in "_data": what is publicly known about that real game (provider, published RTP, volatility, max_win, paylines, reels, min_bet, max_bet, release_date as YYYY-MM-DD, devices as any of "mobile", "desktop", "tablet", mechanics as short words), or, for a game you do not know, the most likely values for a game of its kind (rtp between 94% and 97.5%, volatility low / medium / high in {{language}}); the detail page shows them in its parameter table.
 Return JSON: {"items": {"<slug>": {"<section key>": {"heading": "", "html": ""}, "_data": {"<field>": "<value>"}}}}
 TXT,
+            PromptType::GameCatalog->value => <<<'TXT'
+List {{count}} real online slot and casino games that players in {{country}} know and play, for the game list of the official site of {{product_name}} ({{site_type}}).
+Rules:
+- Only real games published by real game providers (for example PG Soft, Pragmatic Play, JILI, Spribe, Evolution, Play'n GO, NetEnt, Hacksaw Gaming), with their real names as the providers publish them. Never invent a game or a provider.
+- A good mix: the best-known games of the market first, then a spread of providers, types and themes.
+- Not these games (the site already has them): {{exclude}}
+- Parameters as published by the provider (rtp as a percentage, volatility as low / medium / high in {{language}}, paylines, reels, max_win such as "5000x"); leave a field "" when you do not know it.
+Fields per game: title, provider, series, themes [] (free words in {{language}}), mechanics [] (short words in {{language}}), types [] (any keys of GAME TYPES), theme_keys [] (any keys of GAME THEMES), devices [] (any of "mobile", "desktop", "tablet"), rtp, volatility, max_win, paylines, reels, min_bet, max_bet, release_date (YYYY-MM-DD)
+GAME TYPES (key = meaning): {{game_types}}
+GAME THEMES (key = meaning): {{game_themes}}
+Return JSON: {"games": [{...}]}
+TXT,
             PromptType::UiTranslate->value => <<<'TXT'
 Translate these website interface strings from English into {{language}}, as a native speaker in {{country}} would write them on a polished website. Short labels stay short (menus, buttons); keep placeholders such as :site, :brand, :n and :name exactly as they are; keep HTML tags unchanged; translate everything else, never leave English words except product names.
 STRINGS (key => English):

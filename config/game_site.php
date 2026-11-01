@@ -121,6 +121,10 @@ return [
     // shuffled order with games first. Every page in "child_of" not in the menu hangs under one of
     // the parents listed for it that is in the menu (the positioning's own children first);
     // "game_centre" pages are always on the site, under games.
+    // Games per site: a reference with fewer than min_games is topped up from the shared game library,
+    // then from the AI's list of real popular games, up to target_games.
+    'min_games' => 12,
+    'target_games' => 24,
     'menu_required' => ['games', 'blog'],
     'menu_pool' => ['providers', 'promotions', 'events', 'academy', 'guide', 'help', 'about', 'download', 'notices', 'game_intro', 'business'],
     'menu_size' => [5, 7],
@@ -304,6 +308,9 @@ return [
             'label' => '游戏中心', 'slug' => $slug('games', 'jogos', 'juegos'), 'nav' => 'main', 'required' => true, 'min_words' => 0,
             'sections' => [
                 $s('lobby', 'game_lobby', '游戏列表 / 搜索 / 筛选', 'every game with search and filters by provider, type, theme and device', $req),
+                // Shown only while the site has fewer than 3 games: the page explains the game centre instead of an empty list.
+                $s('overview', 'prose', '游戏中心介绍', 'what kinds of games the site covers, the providers behind them and how to choose one', $req + ['few_games' => true]),
+                $s('centre', 'link_grid', '游戏中心入口', 'the parts of the game centre', $req + ['few_games' => true, 'links' => ['game_intro', 'providers', 'slot_types', 'themes', 'mechanics', 'academy', 'guide']]),
                 $s('categories', 'link_grid', '按类型浏览', 'browse by type', ['links' => 'sections:slot_types']),
                 $s('themes', 'link_grid', '按主题浏览', 'browse by theme', ['links' => 'sections:themes']),
                 $s('faq', 'faq', '游戏常见问题', 'common questions about the games'),

@@ -526,4 +526,52 @@ class GameSiteTest extends TestCase
         \Illuminate\Support\Facades\Lang::addLines(['variants.responsible_notice.parts.0.0' => '18 ans et plus.', 'variants.responsible_notice.parts.1.0' => 'Jouez pour le plaisir ;', 'variants.responsible_notice.parts.2.0' => 'pas de jeu d\'argent ici.'], 'fr');
         $this->assertSame('18 ans et plus. Jouez pour le plaisir ; pas de jeu d\'argent ici.', $ctx->t('responsible_notice'));
     }
+
+    public function test_sites_with_too_few_games_draw_from_the_game_library_then_the_ai(): void
+    {
+        $this->fakeAi(['game_catalog' => ['games' => [
+            ['title' => 'Aviator', 'provider' => 'Spribe', 'rtp' => '97%', 'types' => ['crash']],
+            ['title' => 'Fortune Tiger', 'provider' => 'PG Soft'],
+            ['title' => 'Sugar Rush', 'provider' => 'Pragmatic Play', 'rtp' => '150%'],
+        ]]]);
+        $first = $this->gameSite();
+        $first->entries()->create(['collection' => 'game', 'slug' => 'fortune-tiger', 'title' => 'Fortune Tiger', 'image' => 'refs/ft.png', 'source' => 'ai', 'data' => ['provider' => 'PG Soft', 'rtp' => '96.81%', 'tags' => ['hot']]]);
+        $library = app(\App\Services\Sites\GameLibrary::class);
+        $this->assertSame(1, $library->collect($first, $first->entries()->get()), 'reference games join the library');
+        $this->assertSame(0, $library->collect($first, $first->entries()->get()), 'once');
+        $row = \App\Models\LibraryGame::first();
+        $this->assertSame(['fortunetiger', 'PG Soft', 'refs/ft.png'], [$row->key, $row->provider, $row->image]);
+        $this->assertArrayNotHasKey('tags', $row->data, 'site tags stay on the site');
+
+        // A site without games: the library game first, then real games listed by the AI (the duplicate dropped).
+        $second = $this->gameSite(['domain' => 'second.test']);
+        $added = $library->fill($second, 3);
+        $this->assertSame(['Fortune Tiger', 'Aviator', 'Sugar Rush'], $added->pluck('title')->all());
+        $this->assertSame('refs/ft.png', $added[0]->image);
+        $this->assertSame('library', $added[0]->source);
+        $this->assertNull($added[2]->get('rtp'), 'implausible parameters are dropped');
+        $this->assertTrue(\App\Models\LibraryGame::where('key', 'aviator')->where('source', 'ai')->exists(), 'AI games join the library for the next sites');
+        $this->assertSame([], $library->fill($second, 3)->filter(fn ($e) => $e->title === 'Fortune Tiger')->all(), 'a site never gets a game twice');
+    }
+
+    public function test_game_centre_explains_itself_while_the_site_has_almost_no_games(): void
+    {
+        $site = $this->gameSite();
+        $site->update(['structure' => SiteStructure::choose($site, $this->positioning())]);
+        $site = $site->fresh(['domain', 'brandProfile']);
+        $this->fillPages($site);
+        $dir = StaticSiteBuilder::dirFor($site);
+        $slug = $site->pages()->where('type', 'games')->value('slug');
+
+        (new StaticSiteBuilder)->buildAll($site);
+        $empty = file_get_contents("{$dir}/{$slug}/index.html");
+        $this->assertStringContainsString('Seção overview', $empty, 'no games: the page explains the game centre');
+        $this->assertSame(1, substr_count($empty, '<h1'));
+
+        $this->addEntries($site);
+        (new StaticSiteBuilder)->buildAll($site->fresh(['domain', 'brandProfile']));
+        $full = file_get_contents("{$dir}/{$slug}/index.html");
+        $this->assertStringContainsString('data-lobby', $full);
+        $this->assertStringNotContainsString('Seção overview', $full, 'with games the page is the game list');
+    }
 }

@@ -152,8 +152,11 @@ class SiteDataGenerator
             ], $site)->json();
         } catch (Throwable $e) {
             $this->notes[] = '站点数据生成失败：'.Str::limit($e->getMessage(), 150);
+            // The site's games still come from the game library (or the AI list) rather than an empty game centre.
+            $added = in_array('game', $collections, true) ? $this->topUpGames($site, collect()) : collect();
+            $this->writeSections($site, $added, $facts, $pages, $features);
 
-            return 0;
+            return $added->count();
         }
 
         $known = $tiles->pluck('image')->merge(collect($pages)->flatMap(fn ($p) => array_column($p['images'] ?? [], 'url')))->filter()->flip();
@@ -164,9 +167,35 @@ class SiteDataGenerator
             $this->notes[] = ($type['collections'][$collection]['label'] ?? $collection).'：'.$kept->count().' 条';
         }
 
+        if (in_array('game', $collections, true)) {
+            $saved = $saved->merge($this->topUpGames($site, $saved->where('collection', 'game')));
+        }
+
         $this->writeSections($site, $saved->filter(fn (Entry $e) => $e->source !== 'manual')->values(), $facts, $pages, $features);
 
         return $saved->count();
+    }
+
+    /**
+     * The site's reference games join the shared game library; a site with fewer than "min_games"
+     * games gets more from the library, then from the AI's list of real popular games, up to "target_games".
+     *
+     * @return Collection<int, Entry> games added
+     */
+    protected function topUpGames(Site $site, Collection $games): Collection
+    {
+        $library = app(GameLibrary::class);
+        if (($new = $library->collect($site, $games->where('source', 'ai'))) > 0) {
+            $this->notes[] = "游戏库：新增 {$new} 款";
+        }
+        $count = $site->entries()->where('collection', 'game')->count();
+        if ($count >= (int) config('game_site.min_games', 12)) {
+            return collect();
+        }
+        $added = $library->fill($site, (int) config('game_site.target_games', 24) - $count);
+        $this->notes[] = '参考网站游戏不足（'.$count.' 款），从游戏库 / AI 补充 '.$added->count().' 款';
+
+        return $added;
     }
 
     /** @return Collection<int, Entry> */

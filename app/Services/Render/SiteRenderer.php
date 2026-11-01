@@ -371,6 +371,10 @@ class SiteRenderer
                 continue;
             }
             $section = isset($entry['key']) ? $this->ctx->section($pageType, $entry['key']) : [];
+            // Stand-ins for an empty game list: only while the site has fewer than 3 games.
+            if (! empty($section['few_games']) && $this->ctx->entries('game')->count() >= 3) {
+                continue;
+            }
             // A pool section with no copy is left out (no brand-profile filler repeated across sections).
             if ($section !== [] && ($content[$entry['key']] ?? []) === [] && ! in_array($entry['block'], self::SELF_FILLING, true)) {
                 continue;
@@ -460,7 +464,7 @@ class SiteRenderer
         $description = collect([$entry->summary, ...array_map(fn ($s) => strip_tags((string) ($s['html'] ?? '')), (array) $entry->sections)])
             ->map(fn ($t) => trim(preg_replace('/\s+/u', ' ', (string) $t)))->first(fn ($t) => mb_strlen($t) >= 70) ?? (string) $entry->summary;
         $head = SeoHead::for($ctx, $path, SeoHead::limit($title, 60), SeoHead::limit($description, 155), false);
-        $image = $entry->image ? $ctx->image($entry->image, 1400) : null;
+        $image = $ctx->entryCover($entry, 1400);
         $image ??= $entry->image ? null : ($ctx->entryFallback($entry, 1400)['image'] ?? null);
         $head->image = $image ? MediaPublisher::absolute($this->site, $image['src']) : $this->ogImage();
         $head->preloadImage = $image['src'] ?? null;

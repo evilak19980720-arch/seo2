@@ -722,6 +722,19 @@ class ThemeContext
      *
      * @return array{image: array, alt: string}|null
      */
+    /** An item's own picture, else (games) the AI game screen drawn for it; null when it has neither. */
+    public function entryCover(Entry $entry, int $maxWidth = 640): ?array
+    {
+        if ($entry->image && ($img = $this->image($entry->image, $maxWidth))) {
+            $this->useImage($entry->image);
+
+            return $img;
+        }
+        $shot = $entry->collection === 'game' ? ($this->site->ai_images['shot:'.$entry->slug]['path'] ?? null) : null;
+
+        return filled($shot) ? $this->image($shot, $maxWidth) : null;
+    }
+
     public function entryFallback(Entry $entry, int $maxWidth = 640): ?array
     {
         if (($match = $this->matchPicture($entry->title.' '.$entry->summary)) && $this->useImage($match['path']) && ($image = $this->image($match['path'], $maxWidth))) {

@@ -93,4 +93,22 @@ class AdminMenuUsersTest extends TestCase
 
         $this->assertTrue($this->admin->fresh()->isAdmin());
     }
+
+    public function test_game_library_lists_imports_and_edits_games(): void
+    {
+        \App\Models\LibraryGame::create(['key' => 'aviator', 'title' => 'Aviator', 'provider' => 'Spribe', 'data' => ['rtp' => '97%', 'types' => ['crash']], 'source' => 'ai', 'is_active' => true]);
+        Livewire::test(\App\Filament\Resources\LibraryGames\Pages\ListLibraryGames::class)->assertSee('Aviator')
+            ->callAction('import', ['lines' => "Fortune Tiger | PG Soft | 96,81% | Média\nx\n"])->assertHasNoActionErrors();
+        $tiger = \App\Models\LibraryGame::firstWhere('key', 'fortunetiger');
+        $this->assertSame(['manual', 'PG Soft', '96.81%'], [$tiger->source, $tiger->provider, $tiger->data['rtp']]);
+        $this->assertSame(2, \App\Models\LibraryGame::count(), 'too-short names are skipped');
+
+        $aviator = \App\Models\LibraryGame::firstWhere('key', 'aviator');
+        Livewire::test(\App\Filament\Resources\LibraryGames\Pages\EditLibraryGame::class, ['record' => $aviator->id])
+            ->fillForm(['data.rtp' => '97.1%'])->call('save')->assertHasNoFormErrors();
+        $aviator->refresh();
+        $this->assertSame(['manual', '97.1%', ['crash']], [$aviator->source, $aviator->data['rtp'], $aviator->data['types']]);
+        Livewire::test(\App\Filament\Resources\LibraryGames\Pages\EditLibraryGame::class, ['record' => $aviator->id])
+            ->fillForm(['title' => 'FORTUNE TIGER'])->call('save')->assertHasFormErrors(['title']);
+    }
 }
