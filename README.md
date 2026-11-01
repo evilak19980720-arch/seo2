@@ -10,6 +10,14 @@ Laravel 13 + Filament 5 的品牌官网站群平台：每个域名一个产品�
 
 ## 安装
 
+推荐：纯净 Ubuntu 24.04 一条命令装好全部环境、守护进程和定时任务，详见 [deploy/README.md](deploy/README.md)：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/site-network-platform/deploy/install.sh | sudo bash
+```
+
+手动安装：
+
 ```bash
 composer install --no-dev -o
 cp .env.example .env && php artisan key:generate

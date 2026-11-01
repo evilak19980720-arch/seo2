@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# 站群管理平台 · 运维命令（由 deploy/install.sh 安装到 /usr/local/bin/sitectl）
+set -Eeuo pipefail
+
+CONF=/etc/site-network/site-network.conf
+[ -f "$CONF" ] || { echo "找不到 $CONF，请先运行 deploy/install.sh"; exit 1; }
+. "$CONF"
+QUEUES="site-network:*"
+PROBLEMS=0
+SERVICES="nginx php$PHP_VER-fpm mysql redis-server supervisor cron"
+
+need_root() { [ "$(id -u)" -eq 0 ] || { echo "请用 root 运行：sudo sitectl $*"; exit 1; }; }
+artisan() { sudo -u "$APP_USER" env HOME="$APP_HOME" "$PHP" "$APP_DIR/artisan" "$@"; }
+ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+bad()  { printf '  \033[31m✗\033[0m %s\n' "$*"; PROBLEMS=$((PROBLEMS + 1)); }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+
+usage() {
+  cat <<EOF
+用法：sitectl <命令>
+
+  status            服务、队列、磁盘、版本概览
+  update            拉取最新代码并平滑升级（依赖、迁移、缓存、重启队列）
+  restart [队列]    重启全部服务；加 queue 只重启队列
+  logs [类型]       跟踪日志：app（默认）| queue | nginx | php | install
+  backup            立即备份数据库、站点文件和 .env
+  restore <文件>    从 backup 生成的数据库备份恢复（会先自动再备份一次）
+  doctor            体检并给出修复建议
+  cert <域名>       为域名签发 Cloudflare Origin 证书并重载 Nginx
+  cf-ips            更新 Cloudflare 回源 IP（真实 IP 与防火墙）
+  artisan <参数>    以 $APP_USER 身份执行 php artisan
+  version           当前代码版本
+EOF
+}
+
+cmd_status() {
+  echo "版本：$(git -C "$APP_DIR" log --oneline -1 2>/dev/null)（$BRANCH）"
+  echo "后台：https://$ADMIN_DOMAIN/admin"
+  echo
+  echo "服务："
+  for s in $SERVICES; do
+    if systemctl is-active --quiet "$s"; then ok "$s"; else bad "$s 未运行"; fi
+  done
+  echo
+  echo "队列进程："
+  supervisorctl status "$QUEUES" 2>/dev/null | sed 's/^/  /' || true
+  echo
+  echo "待处理任务："
+  artisan queue:monitor redis:generation,redis:content,redis:default 2>/dev/null | sed -n '/redis/p' | sed 's/^ */  /' || true
+  local failed
+  failed=$(artisan tinker --execute='echo DB::table("failed_jobs")->count();' 2>/dev/null | tail -1 || echo "?")
+  echo "  失败任务：$failed（查看：sitectl artisan queue:failed）"
+  echo
+  echo "资源："
+  echo "  磁盘 $(df -h "$APP_DIR" | awk 'NR==2 {print $3" / "$2" ("$5")"}')  内存 $(free -m | awk '/Mem:/ {print $3"MB / "$2"MB"}')  负载 $(cut -d' ' -f1-3 /proc/loadavg)"
+  echo "  站点目录 $(du -sh "$APP_DIR/storage/app/sites" 2>/dev/null | cut -f1)  备份 $(du -sh "$BACKUP_DIR" 2>/dev/null | cut -f1)"
+}
+
+cmd_update() {
+  need_root update
+  cd "$APP_DIR"
+  local before after
+  before=$(git rev-parse --short HEAD)
+  echo "==> 拉取 $BRANCH"
+  git fetch -q origin "$BRANCH"
+  after=$(git rev-parse --short "origin/$BRANCH")
+  if [ "$before" = "$after" ] && [ "${1:-}" != "--force" ]; then
+    echo "已是最新（$before）。强制重新部署：sitectl update --force"
+    return
+  fi
+  echo "==> 备份数据库"
+  cmd_backup db
+  echo "==> 进入维护模式并更新 $before → $after"
+  artisan down --retry=30 >/dev/null 2>&1 || true
+  trap 'artisan up >/dev/null 2>&1 || true' EXIT
+  git reset -q --hard "origin/$BRANCH"
+  git log --oneline "$before..$after" 2>/dev/null | head -20 | sed 's/^/    /'
+  COMPOSER_ALLOW_SUPERUSER=1 "$PHP" /usr/local/bin/composer install --no-dev -o --no-interaction --no-progress -q
+  # storage 不用动（站点文件多时 chown 很慢），只修正代码目录的属主
+  find "$APP_DIR" -path "$APP_DIR/storage" -prune -o -exec chown "$APP_USER:$APP_USER" {} +
+  chmod 755 "$APP_DIR/deploy/sitectl"
+  artisan migrate --force
+  artisan optimize:clear >/dev/null
+  artisan tinker --execute='App\Services\Render\StaticSiteBuilder::publishSharedAssets();' >/dev/null
+  artisan app:server-config nginx > /tmp/site-network.nginx
+  if ! cmp -s /tmp/site-network.nginx /etc/nginx/conf.d/site-network.conf; then
+    cp /etc/nginx/conf.d/site-network.conf /etc/nginx/conf.d/site-network.conf.bak
+    cp /tmp/site-network.nginx /etc/nginx/conf.d/site-network.conf
+    if nginx -t 2>/dev/null; then echo "    Nginx 配置已更新"; else
+      cp /etc/nginx/conf.d/site-network.conf.bak /etc/nginx/conf.d/site-network.conf
+      echo "    新 Nginx 配置无效，已保留旧配置"
+    fi
+  fi
+  systemctl reload "php$PHP_VER-fpm" nginx
+  artisan up >/dev/null
+  trap - EXIT
+  artisan queue:restart >/dev/null
+  echo "==> 更新完成：$(git log --oneline -1)"
+}
+
+cmd_restart() {
+  need_root restart
+  if [ "${1:-}" = queue ]; then
+    supervisorctl restart "$QUEUES"
+  else
+    systemctl restart "php$PHP_VER-fpm" redis-server mysql nginx
+    supervisorctl restart "$QUEUES"
+  fi
+  cmd_status
+}
+
+cmd_logs() {
+  case "${1:-app}" in
+    app)     tail -n 100 -F "$APP_DIR"/storage/logs/laravel*.log ;;
+    queue)   tail -n 100 -F "$APP_DIR"/storage/logs/queue-*.log ;;
+    nginx)   tail -n 100 -F /var/log/nginx/error.log /var/log/nginx/sites.access.log ;;
+    php)     tail -n 100 -F "/var/log/php$PHP_VER-fpm.log" ;;
+    install) less +G /var/log/site-network-install.log ;;
+    *) echo "类型：app | queue | nginx | php | install"; exit 1 ;;
+  esac
+}
+
+cmd_backup() {
+  need_root backup
+  local ts dir db_pass
+  ts=$(date +%Y%m%d-%H%M%S)
+  dir=$BACKUP_DIR
+  mkdir -p "$dir" && chmod 700 "$dir"
+  db_pass=$(grep -E '^DB_PASSWORD=' "$APP_DIR/.env" | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//')
+  MYSQL_PWD="$db_pass" mysqldump -h127.0.0.1 -usite_network --single-transaction --quick --routines --no-tablespaces site_network \
+    | gzip > "$dir/db-$ts.sql.gz"
+  echo "  数据库 → $dir/db-$ts.sql.gz ($(du -h "$dir/db-$ts.sql.gz" | cut -f1))"
+  if [ "${1:-}" != db ]; then
+    tar -czf "$dir/files-$ts.tar.gz" -C "$APP_DIR" .env storage/app storage/installed.lock 2>/dev/null || true
+    echo "  站点文件、证书、.env → $dir/files-$ts.tar.gz ($(du -h "$dir/files-$ts.tar.gz" | cut -f1))"
+  fi
+  find "$dir" -name '*.gz' -mtime +"$BACKUP_KEEP_DAYS" -delete
+}
+
+cmd_restore() {
+  need_root restore
+  local file=${1:-}
+  [ -f "$file" ] || { echo "用法：sitectl restore $BACKUP_DIR/db-时间.sql.gz"; ls -1t "$BACKUP_DIR"/db-*.sql.gz 2>/dev/null | head -5; exit 1; }
+  read -r -p "将用 $file 覆盖当前数据库，确定？输入 yes：" yn
+  [ "$yn" = yes ] || exit 1
+  cmd_backup db
+  local db_pass
+  db_pass=$(grep -E '^DB_PASSWORD=' "$APP_DIR/.env" | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//')
+  artisan down >/dev/null 2>&1 || true
+  gunzip -c "$file" | MYSQL_PWD="$db_pass" mysql -h127.0.0.1 -usite_network site_network
+  artisan up >/dev/null
+  artisan queue:restart >/dev/null
+  echo "已恢复。站点文件如需恢复：tar -xzf $BACKUP_DIR/files-时间.tar.gz -C $APP_DIR"
+}
+
+cmd_doctor() {
+  PROBLEMS=0
+  echo "服务"
+  for s in $SERVICES; do
+    systemctl is-active --quiet "$s" && ok "$s" || bad "$s 未运行 → systemctl restart $s；日志 journalctl -u $s -n 50"
+  done
+  nginx -t >/dev/null 2>&1 && ok "Nginx 配置有效" || bad "Nginx 配置错误 → nginx -t 查看"
+
+  echo "队列"
+  local down
+  down=$(supervisorctl status "$QUEUES" 2>/dev/null | grep -vc RUNNING || true)
+  [ "$down" = 0 ] && ok "全部队列进程运行中" || bad "$down 个队列进程未运行 → sitectl logs queue；sitectl restart queue"
+
+  echo "应用"
+  [ -f "$APP_DIR/storage/installed.lock" ] && ok "已安装" || bad "未安装（缺 storage/installed.lock）"
+  artisan about --only=environment >/dev/null 2>&1 && ok "Laravel 可启动" || bad "Laravel 启动失败 → sitectl logs app"
+  artisan tinker --execute='DB::select("select 1");' >/dev/null 2>&1 && ok "数据库连接正常" || bad "数据库连不上 → 检查 .env 的 DB_* 与 mysql 服务"
+  artisan tinker --execute='Illuminate\Support\Facades\Redis::ping();' >/dev/null 2>&1 && ok "Redis 连接正常" || bad "Redis 连不上 → 检查 .env 的 REDIS_PASSWORD 与 redis-server"
+  grep -q schedule:run /etc/cron.d/site-network 2>/dev/null && ok "计划任务已配置" || bad "缺少计划任务 /etc/cron.d/site-network"
+  local failed
+  failed=$(artisan tinker --execute='echo DB::table("failed_jobs")->count();' 2>/dev/null | tail -1 || echo 0)
+  [ "${failed:-0}" = 0 ] && ok "没有失败任务" || warn "$failed 个失败任务 → sitectl artisan queue:failed；重试 sitectl artisan queue:retry all"
+
+  echo "证书"
+  local pem="$APP_DIR/storage/app/certs/$ADMIN_DOMAIN.pem"
+  if [ -f "$pem" ]; then
+    local issuer end
+    issuer=$(openssl x509 -in "$pem" -noout -issuer 2>/dev/null)
+    end=$(openssl x509 -in "$pem" -noout -enddate 2>/dev/null | cut -d= -f2)
+    if openssl x509 -in "$pem" -noout -checkend $((21 * 86400)) >/dev/null; then ok "后台证书有效至 $end"; else bad "后台证书 21 天内过期 → sitectl cert $ADMIN_DOMAIN"; fi
+    [[ "$issuer" == *CloudFlare* ]] || warn "后台用的是自签证书 → 在后台填好 Cloudflare Token 后执行 sitectl cert $ADMIN_DOMAIN"
+  else
+    bad "缺少后台证书 → sitectl cert $ADMIN_DOMAIN"
+  fi
+
+  echo "Lighthouse / Chrome"
+  local lh chrome
+  lh=$(grep -E '^LIGHTHOUSE_BIN=' "$APP_DIR/.env" | cut -d= -f2-)
+  chrome=$(grep -E '^CHROME_PATH=' "$APP_DIR/.env" | cut -d= -f2-)
+  if [ -n "$lh" ] && [ -x "$lh" ] && [ -x "$chrome" ]; then ok "Lighthouse 与 Chrome 可用"; else warn "Lighthouse 或 Chrome 不可用，上线验收会跳过"; fi
+
+  echo "资源"
+  local use
+  use=$(df --output=pcent "$APP_DIR" | tail -1 | tr -dc 0-9)
+  [ "$use" -lt 85 ] && ok "磁盘已用 ${use}%" || bad "磁盘已用 ${use}% → 清理 $BACKUP_DIR 或扩容"
+  local avail
+  avail=$(free -m | awk '/Mem:/ {print $7}')
+  [ "$avail" -gt 300 ] && ok "可用内存 ${avail}MB" || warn "可用内存只剩 ${avail}MB，考虑减少队列进程或加内存"
+  [ -n "$(ls -1t "$BACKUP_DIR"/db-*.sql.gz 2>/dev/null | head -1)" ] && ok "最近备份：$(ls -1t "$BACKUP_DIR"/db-*.sql.gz | head -1 | xargs basename)" || warn "还没有备份 → sitectl backup"
+
+  echo
+  [ "$PROBLEMS" = 0 ] && echo "体检通过。" || { echo "发现 $PROBLEMS 个问题，按上面的提示处理。"; return 1; }
+}
+
+cmd_cert() {
+  need_root cert
+  local host=${1:-$ADMIN_DOMAIN}
+  artisan app:issue-cert "$host" --dns
+  nginx -t && systemctl reload nginx
+}
+
+cmd_cf_ips() {
+  need_root cf-ips
+  local v4 v6
+  v4=$(curl -fsSL https://www.cloudflare.com/ips-v4) && v6=$(curl -fsSL https://www.cloudflare.com/ips-v6) || { echo "获取 Cloudflare IP 失败"; exit 1; }
+  {
+    echo "# Cloudflare 回源 IP（真实访客 IP 取 CF-Connecting-IP），由 sitectl 生成"
+    for ip in $v4 $v6; do echo "set_real_ip_from $ip;"; done
+  } > /etc/nginx/conf.d/00-cloudflare-realip.conf
+  nginx -t >/dev/null 2>&1 && systemctl reload nginx
+  if [ "$CF_ONLY" = yes ]; then
+    for ip in $v4 $v6; do ufw allow proto tcp from "$ip" to any port 80,443 comment cloudflare >/dev/null; done
+  fi
+  echo "Cloudflare IP 已更新"
+}
+
+case "${1:-}" in
+  status)  cmd_status ;;
+  update)  shift; cmd_update "$@" ;;
+  restart) shift; cmd_restart "$@" ;;
+  logs)    shift; cmd_logs "$@" ;;
+  backup)  shift; cmd_backup "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  doctor)  cmd_doctor ;;
+  cert)    shift; cmd_cert "$@" ;;
+  cf-ips)  cmd_cf_ips ;;
+  artisan) shift; artisan "$@" ;;
+  version) git -C "$APP_DIR" log --oneline -1 ;;
+  *) usage ;;
+esac

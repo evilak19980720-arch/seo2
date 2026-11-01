@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\Install\EnvWriter;
 use App\Services\Install\Installer;
 use App\Services\Install\ServerConfig;
 use Illuminate\Console\Command;
@@ -16,7 +17,9 @@ use function Laravel\Prompts\textarea;
 /** CLI version of the /install wizard (same steps, same Installer). */
 class InstallCommand extends Command
 {
-    protected $signature = 'app:install {--force : Re-run even if already installed}';
+    protected $signature = 'app:install
+        {--force : Re-run even if already installed}
+        {--config= : JSON file with db, redis, system, admin, services (and extra env); skips all prompts}';
 
     protected $description = '安装站群管理平台（与 /install 向导步骤相同）';
 
@@ -26,6 +29,10 @@ class InstallCommand extends Command
             $this->error('已安装（storage/installed.lock 存在）。如需重装请加 --force。');
 
             return self::FAILURE;
+        }
+
+        if ($file = $this->option('config')) {
+            return $this->installFromFile($installer, $file);
         }
 
         $this->info('1/7 环境检测');
@@ -107,6 +114,45 @@ class InstallCommand extends Command
         $this->line(ServerConfig::supervisor());
         $this->newLine();
         $this->line(ServerConfig::crontab());
+
+        return self::SUCCESS;
+    }
+
+    /** Unattended install used by deploy/install.sh; same steps as the prompts above. */
+    protected function installFromFile(Installer $installer, string $file): int
+    {
+        $data = json_decode((string) @file_get_contents($file), true);
+        if (! is_array($data) || ! isset($data['db'], $data['redis'], $data['system'], $data['admin'])) {
+            $this->error("配置文件无效：{$file}（需要 db、redis、system、admin）");
+
+            return self::FAILURE;
+        }
+
+        foreach ($installer->requirements() as $r) {
+            if (! $r['ok'] && $r['required']) {
+                $this->error("  ✗ {$r['label']} — {$r['hint']}");
+            }
+        }
+        if (! $installer->requirementsPass()) {
+            return self::FAILURE;
+        }
+
+        try {
+            $this->line('  MySQL '.$installer->testDatabase($data['db']));
+            $this->line('  Redis '.$installer->testRedis($data['redis']));
+        } catch (Throwable $e) {
+            $this->error('  '.$e->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $data['services'] ??= [];
+        $installer->install($data, fn ($line) => $this->line('  · '.$line));
+        if (! empty($data['env'])) {
+            EnvWriter::write(base_path('.env'), $data['env']);
+            $this->call('config:clear');
+        }
+        $this->info('安装完成。');
 
         return self::SUCCESS;
     }
