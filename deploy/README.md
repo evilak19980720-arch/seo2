@@ -8,15 +8,15 @@
 curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/site-network-platform/deploy/install.sh | sudo bash
 ```
 
-脚本会问 5 个问题，除了前两个都可以直接回车：
+脚本会问几个问题，除了管理员邮箱都可以直接回车：
 
 | 问题 | 说明 |
 | --- | --- |
-| 后台域名 | 如 `admin.example.com`，只有这个域名能打开后台 |
+| 后台域名 | 直接回车先用服务器 IP（`http://IP/admin`，不需要证书）；之后用 `sitectl domain` 换成域名 |
 | 管理员邮箱 | 登录账号；密码自动生成 |
-| Cloudflare API Token | 填了会自动把后台域名指向本机并签发证书；不填先用自签证书 |
+| Cloudflare API Token | 可跳过，之后在后台填；用域名时填了会自动把后台域名指向本机并签发证书，不填先用自签证书 |
 | 系统时区 | 默认 `America/Sao_Paulo` |
-| 80/443 只允许 Cloudflare | 默认 yes，源站 IP 被扫也打不开网站；SSH 不受影响 |
+| 80/443 只允许 Cloudflare | 只在用域名时问，默认 yes，源站 IP 被扫也打不开网站；用 IP 时不开启。SSH 不受影响 |
 
 无人值守（不提问）：
 
@@ -48,8 +48,8 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 
 ## 2. 装完之后
 
-1. **DNS**：没填 Cloudflare Token 的话，在 Cloudflare 把后台域名的 A 记录指向服务器 IP，打开橙色云，SSL/TLS 选「完全」。
-2. **登录后台** `https://后台域名/admin`，首次登录绑定两步验证，修改初始密码。
+1. **登录后台**：用 IP 安装的打开 `http://服务器IP/admin`；用域名安装的打开 `https://后台域名/admin`（没填 Cloudflare Token 时，先在 Cloudflare 把后台域名的 A 记录指向服务器 IP，打开橙色云，SSL/TLS 选「完全」）。首次登录绑定两步验证，修改初始密码。不强制 HTTPS，后台在 HTTP 下也能用。
+2. **换成域名**（用 IP 安装的，准备好域名后）：`sudo sitectl domain admin.example.com`。后台填了 Cloudflare Token 的话会自动建 DNS、签发正式证书；否则先用自签证书。换完以后服务器 IP 仍能打开后台。
 3. **全局配置**：Cloudflare Token、AI 服务商、Google 服务账号、发布配额。默认游戏库的图片存在 OSS 上（`library/` 路径），OSS 要配置成同一个 bucket，游戏图片才能显示。
 4. 填好 Cloudflare Token 后，把后台的自签证书换成正式证书：`sudo sitectl cert`。
 5. **域名管理** 导入域名，**网站管理** 新建站点、生成网站。品牌域名的证书和 DNS 由平台自动处理，不需要动服务器。
@@ -66,6 +66,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 | `sudo sitectl backup` | 立即备份数据库、站点文件、证书和 `.env` 到 `/var/backups/site-network` |
 | `sudo sitectl restore <文件>` | 从数据库备份恢复（恢复前会再自动备份一次） |
 | `sudo sitectl doctor` | 体检：服务、队列、数据库、Redis、计划任务、证书、Lighthouse、磁盘、备份，给出修复命令 |
+| `sudo sitectl domain <域名>` | 后台从 IP 换到域名（或换成另一个域名），自动配证书和 Nginx |
 | `sudo sitectl cert [域名]` | 签发 Cloudflare Origin 证书（默认后台域名）并重载 Nginx |
 | `sudo sitectl cf-ips` | 更新 Cloudflare 回源 IP（已每周自动执行） |
 | `sitectl artisan <参数>` | 以 www-data 身份执行 artisan，如 `sitectl artisan queue:failed`、`sitectl artisan sites:rebuild example.com` |

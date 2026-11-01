@@ -15,6 +15,26 @@ ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 bad()  { printf '  \033[31m✗\033[0m %s\n' "$*"; PROBLEMS=$((PROBLEMS + 1)); }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 
+# 按当前 .env 重新生成 Nginx 配置；新配置无效时保留旧的
+refresh_nginx() {
+  artisan app:server-config nginx > /tmp/site-network.nginx
+  if ! cmp -s /tmp/site-network.nginx /etc/nginx/conf.d/site-network.conf; then
+    cp /etc/nginx/conf.d/site-network.conf /etc/nginx/conf.d/site-network.conf.bak
+    cp /tmp/site-network.nginx /etc/nginx/conf.d/site-network.conf
+    if nginx -t 2>/dev/null; then echo "    Nginx 配置已更新"; else
+      cp /etc/nginx/conf.d/site-network.conf.bak /etc/nginx/conf.d/site-network.conf
+      echo "    新 Nginx 配置无效，已保留旧配置"
+    fi
+  fi
+  systemctl reload nginx
+}
+
+set_env() { # set_env KEY value
+  local env="$APP_DIR/.env"
+  [ -z "$(tail -c1 "$env")" ] || echo >> "$env"
+  if grep -q "^$1=" "$env"; then sed -i "s|^$1=.*|$1=$2|" "$env"; else echo "$1=$2" >> "$env"; fi
+}
+
 usage() {
   cat <<EOF
 用法：sitectl <命令>
@@ -26,7 +46,8 @@ usage() {
   backup            立即备份数据库、站点文件和 .env
   restore <文件>    从 backup 生成的数据库备份恢复（会先自动再备份一次）
   doctor            体检并给出修复建议
-  cert <域名>       为域名签发 Cloudflare Origin 证书并重载 Nginx
+  domain <域名>     把后台从服务器 IP 换到域名（或换成另一个域名），自动配证书和 Nginx
+  cert [域名]       为域名签发 Cloudflare Origin 证书并重载 Nginx（默认后台域名）
   cf-ips            更新 Cloudflare 回源 IP（真实 IP 与防火墙）
   artisan <参数>    以 $APP_USER 身份执行 php artisan
   version           当前代码版本
@@ -83,15 +104,7 @@ cmd_update() {
   artisan db:seed --class=GameLibrarySeeder --force   # 游戏库为空时导入默认游戏和厂商
   artisan optimize:clear >/dev/null
   artisan tinker --execute='App\Services\Render\StaticSiteBuilder::publishSharedAssets();' >/dev/null
-  artisan app:server-config nginx > /tmp/site-network.nginx
-  if ! cmp -s /tmp/site-network.nginx /etc/nginx/conf.d/site-network.conf; then
-    cp /etc/nginx/conf.d/site-network.conf /etc/nginx/conf.d/site-network.conf.bak
-    cp /tmp/site-network.nginx /etc/nginx/conf.d/site-network.conf
-    if nginx -t 2>/dev/null; then echo "    Nginx 配置已更新"; else
-      cp /etc/nginx/conf.d/site-network.conf.bak /etc/nginx/conf.d/site-network.conf
-      echo "    新 Nginx 配置无效，已保留旧配置"
-    fi
-  fi
+  refresh_nginx
   systemctl reload "php$PHP_VER-fpm" nginx
   artisan up >/dev/null
   trap - EXIT
@@ -179,7 +192,9 @@ cmd_doctor() {
 
   echo "证书"
   local pem="$APP_DIR/storage/app/certs/$ADMIN_DOMAIN.pem"
-  if [ -f "$pem" ]; then
+  if [[ "$ADMIN_DOMAIN" =~ ^[0-9.]+$ ]]; then
+    warn "后台还在用 IP（http://$ADMIN_DOMAIN/admin）→ 准备好域名后执行 sitectl domain <域名>"
+  elif [ -f "$pem" ]; then
     local issuer end
     issuer=$(openssl x509 -in "$pem" -noout -issuer 2>/dev/null)
     end=$(openssl x509 -in "$pem" -noout -enddate 2>/dev/null | cut -d= -f2)
@@ -212,7 +227,34 @@ cmd_cert() {
   need_root cert
   local host=${1:-$ADMIN_DOMAIN}
   artisan app:issue-cert "$host" --dns
-  nginx -t && systemctl reload nginx
+  refresh_nginx
+}
+
+cmd_domain() {
+  need_root domain
+  local host=${1:-}
+  host=${host,,}
+  [[ "$host" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || { echo "用法：sudo sitectl domain admin.example.com"; exit 1; }
+  set_env ADMIN_DOMAIN "$host"
+  set_env APP_URL "https://$host"
+  sed -i "s|^ADMIN_DOMAIN=.*|ADMIN_DOMAIN=$host|" "$CONF"
+  ADMIN_DOMAIN=$host
+  artisan config:clear >/dev/null
+
+  local certs="$APP_DIR/storage/app/certs" note
+  if artisan app:issue-cert "$host" --dns; then
+    note="Cloudflare Origin 证书，DNS 已指向本机（橙色云）"
+  else
+    openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 \
+      -subj "/CN=$host" -addext "subjectAltName=DNS:$host" \
+      -keyout "$certs/$host.key" -out "$certs/$host.pem" 2>/dev/null
+    chown "$APP_USER:$APP_USER" "$certs/$host.key" "$certs/$host.pem"
+    note="自签证书：在 Cloudflare 把 $host 的 A 记录指向本机（橙色云，SSL 选「完全」）；后台填好 Cloudflare Token 后可执行 sitectl cert 换成正式证书"
+  fi
+  refresh_nginx
+  artisan queue:restart >/dev/null
+  echo "后台已换到 https://$host/admin（http 和服务器 IP 仍可访问）"
+  echo "证书：$note"
 }
 
 cmd_cf_ips() {
@@ -239,6 +281,7 @@ case "${1:-}" in
   restore) shift; cmd_restore "$@" ;;
   doctor)  cmd_doctor ;;
   cert)    shift; cmd_cert "$@" ;;
+  domain)  shift; cmd_domain "$@" ;;
   cf-ips)  cmd_cf_ips ;;
   artisan) shift; artisan "$@" ;;
   version) git -C "$APP_DIR" log --oneline -1 ;;

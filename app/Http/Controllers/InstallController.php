@@ -69,7 +69,11 @@ class InstallController
 
                 case 'system':
                     $request->session()->put('install.system', $request->validate([
-                        'admin_domain' => ['required', 'regex:/^[a-z0-9.-]+\.[a-z]{2,}$/i'],
+                        'admin_domain' => ['required', function ($attribute, $value, $fail) {
+                            if (! filter_var($value, FILTER_VALIDATE_IP) && ! preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $value)) {
+                                $fail('请填写域名，或先用服务器 IP');
+                            }
+                        }],
                         'server_ip' => 'required|ip',
                         'timezone' => 'required|timezone',
                     ]));

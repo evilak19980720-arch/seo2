@@ -137,7 +137,8 @@ class Installer
         $env = [
             'APP_ENV' => 'production',
             'APP_DEBUG' => 'false',
-            'APP_URL' => 'https://'.$data['system']['admin_domain'],
+            // Before a domain points here the panel runs on the server IP over plain HTTP.
+            'APP_URL' => (filter_var($data['system']['admin_domain'], FILTER_VALIDATE_IP) ? 'http://' : 'https://').$data['system']['admin_domain'],
             'APP_TIMEZONE' => $data['system']['timezone'],
             'ADMIN_DOMAIN' => $data['system']['admin_domain'],
             'SERVER_PUBLIC_IP' => $data['system']['server_ip'],
