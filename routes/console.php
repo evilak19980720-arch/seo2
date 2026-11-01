@@ -20,6 +20,7 @@ use App\Services\Sites\SiteProvisioner;
 use App\Services\Stats\ContentHealth;
 use App\Services\Stats\CrawlerLogParser;
 use App\Services\Stats\SearchConsoleSync;
+use App\Support\Settings;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
@@ -125,6 +126,12 @@ Artisan::command('games:localize {domain?}', function (GameLibrary $library, Sta
         $this->line(($site->domain->name ?? $site->name).": {$count} 款游戏已转为 {$site->locale}");
     }
 })->purpose('Show library games in each site language (themes, mechanics, series, volatility), then rebuild');
+
+Artisan::command('admin:mfa {state : on 或 off}', function (string $state) {
+    $on = in_array(strtolower($state), ['on', '1', 'true', 'yes'], true);
+    Settings::set('mfa_required', $on);
+    $this->info($on ? '后台已强制两步验证' : '后台不再强制两步验证（可在个人资料里自愿绑定）');
+})->purpose('Turn forced two-step login for the admin on or off');
 
 Artisan::command('sites:rebuild {domain?}', function (StaticSiteBuilder $builder, ?string $domain = null) {
     $sites = Site::with(['domain', 'brandProfile'])->whereIn('status', [SiteStatus::Live->value, SiteStatus::Preview->value, SiteStatus::Paused->value])

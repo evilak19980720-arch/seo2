@@ -44,6 +44,12 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_EDITOR], true);
     }
 
+    /** Shown in the authenticator app; accounts have no e-mail address, so the account name. */
+    public function getAppAuthenticationHolderName(): string
+    {
+        return (string) ($this->username ?: $this->email ?: $this->name ?: 'admin');
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === self::ROLE_ADMIN;

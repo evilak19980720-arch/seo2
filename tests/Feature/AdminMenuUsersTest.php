@@ -18,6 +18,7 @@ use App\Support\Settings;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\Testing\TestAction;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -142,5 +143,9 @@ class AdminMenuUsersTest extends TestCase
         // Two-step login is not forced by default: the panel opens without binding an authenticator.
         $this->assertFalse((bool) Settings::get('mfa_required'));
         $this->get('https://admin.test/admin')->assertOk();
+
+        // Binding one anyway works without an e-mail address (the authenticator shows the account name).
+        $this->assertSame('boss', auth()->user()->getAppAuthenticationHolderName());
+        $this->assertStringStartsWith('data:', AppAuthentication::make()->generateQrCodeDataUri('JBSWY3DPEHPK3PXP'));
     }
 }
