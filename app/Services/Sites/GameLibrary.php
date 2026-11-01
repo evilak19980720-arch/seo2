@@ -182,8 +182,10 @@ class GameLibrary
         }
         $have = $site->entries()->where('collection', 'game')->pluck('title')->map(fn ($t) => LibraryGame::keyFor($t))->flip();
         $seed = (string) ($site->domain_id ?: $site->id);
+        // Weighted random draw (each game's key = u^(1/weight)): popular, pictured games turn up on many
+        // sites, the rest spread out, and every site gets its own mix and order.
         $pool = LibraryGame::where('is_active', true)->get()->reject(fn ($g) => isset($have[$g->key]))
-            ->sortBy(fn ($g) => [$g->image ? 0 : 1, md5($seed.'|'.$g->key)])->values();
+            ->sortByDesc(fn ($g) => (hexdec(substr(md5($seed.'|'.$g->key), 0, 12)) / 0xFFFFFFFFFFFF + 1e-12) ** (1 / self::weight($g)))->values();
         $picked = $pool->take($need);
         if ($picked->count() < $need) {
             $picked = $picked->merge($this->listByAi($site, $need - $picked->count(), $have->keys()->merge($picked->pluck('key'))->all()));
@@ -244,6 +246,23 @@ class GameLibrary
         }
 
         return $out;
+    }
+
+    /** How many games a library-only site lists: its own number within config game_site.library_games. */
+    public static function siteCount(Site $site): int
+    {
+        [$min, $max] = (array) config('game_site.library_games', [20, 40]) + [20, 40];
+
+        return $min + hexdec(substr(md5('games|'.($site->domain_id ?: $site->id)), 0, 8)) % max(1, $max - $min + 1);
+    }
+
+    /** Draw weight: plays ("42.1K", "1.2M") count most, then a cover and parameters. */
+    public static function weight(LibraryGame $game): float
+    {
+        $plays = (string) ($game->data['plays'] ?? '');
+        $n = preg_match('/([\d.,]+)\s*([kKmM万]?)/u', $plays, $m) ? (float) str_replace(',', '', $m[1]) * (['k' => 1e3, 'K' => 1e3, 'm' => 1e6, 'M' => 1e6, '万' => 1e4][$m[2]] ?? 1) : 0;
+
+        return 1 + log10(1 + $n) + ($game->image ? 2 : 0) + (filled($game->data['rtp'] ?? null) ? 0.5 : 0);
     }
 
     /** Site tags for a drawn game, so the hot / new / featured lists of the site are not empty. */

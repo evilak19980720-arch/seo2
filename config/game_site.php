@@ -125,6 +125,8 @@ return [
     // then from the AI's list of real popular games, up to target_games.
     'min_games' => 12,
     'target_games' => 24,
+    // Sites whose game list comes only from the library (the default) draw this many games.
+    'library_games' => [20, 40],
     'menu_required' => ['games', 'blog'],
     'menu_pool' => ['providers', 'promotions', 'events', 'academy', 'guide', 'help', 'about', 'download', 'notices', 'game_intro', 'business'],
     'menu_size' => [5, 7],

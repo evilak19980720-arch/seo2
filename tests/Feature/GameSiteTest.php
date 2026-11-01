@@ -609,4 +609,41 @@ class GameSiteTest extends TestCase
         $this->assertNotNull($providers[0]->image);
         $this->assertCount(0, $library->fillProviders($site), 'once');
     }
+
+    public function test_by_default_the_game_list_is_drawn_from_the_library_and_reference_games_only_join_it(): void
+    {
+        $this->fakeAi(['site_data' => ['game' => [
+            ['title' => 'Ref Only Slot', 'slug' => 'ref-only-slot', 'summary' => 'Slot do site de referência.', 'provider' => 'PG Soft'],
+        ]]]);
+        foreach (range(1, 50) as $i) {
+            \App\Models\LibraryGame::create(['key' => "game{$i}x", 'title' => "Game {$i} X", 'provider' => 'Pragmatic Play', 'data' => ['provider' => 'Pragmatic Play', 'plays' => ($i * 10).'K'], 'image' => $i % 2 ? "library/{$i}.jpg" : null, 'source' => 'import', 'is_active' => true]);
+        }
+        $site = $this->gameSite();
+        $site->update(['structure' => SiteStructure::choose($site, $this->positioning())]);
+        $site = $site->fresh(['domain', 'brandProfile']);
+
+        app(\App\Services\Sites\SiteDataGenerator::class)->generate($site, 'Galaxy Run', [], 'none');
+        $games = $site->entries()->where('collection', 'game')->get();
+        $count = \App\Services\Sites\GameLibrary::siteCount($site);
+        $this->assertGreaterThanOrEqual(20, $count);
+        $this->assertLessThanOrEqual(40, $count);
+        $this->assertCount($count, $games, 'the site lists its own number of library games');
+        $this->assertFalse($games->contains('title', 'Ref Only Slot'), 'reference games are not listed');
+        $this->assertTrue(\App\Models\LibraryGame::where('key', 'refonlyslot')->exists(), 'but they join the library');
+        $this->assertTrue($games->every(fn ($g) => $g->source === 'library'));
+
+        // Stable on regeneration: the drawn games stay.
+        app(\App\Services\Sites\SiteDataGenerator::class)->generate($site, 'Galaxy Run', [], 'none');
+        $this->assertEqualsCanonicalizing($games->pluck('slug')->all(), $site->entries()->where('collection', 'game')->pluck('slug')->all());
+
+        // Sites draw different numbers and mixes.
+        $counts = collect(range(1, 40))->map(fn ($i) => \App\Services\Sites\GameLibrary::siteCount((new \App\Models\Site)->forceFill(['id' => $i])))->unique();
+        $this->assertGreaterThan(10, $counts->count());
+
+        // With the switch on, the reference's own games are listed.
+        $own = $this->gameSite(['domain' => 'own.test', 'reference_games' => true]);
+        $own->update(['structure' => SiteStructure::choose($own, $this->positioning())]);
+        app(\App\Services\Sites\SiteDataGenerator::class)->generate($own->fresh(['domain', 'brandProfile']), 'Galaxy Run', [], 'none');
+        $this->assertTrue($own->entries()->where('collection', 'game')->where('title', 'Ref Only Slot')->where('source', 'ai')->exists());
+    }
 }
