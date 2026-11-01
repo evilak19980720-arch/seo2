@@ -104,7 +104,8 @@ class SiteGenerator
                 $task->progress($note);
             }
 
-            if (! $designOnly) {
+            // Every run (template-only ones too): a title or description left empty is written by the AI.
+            if (blank($site->title) || blank($site->description)) {
                 $task->progress('生成标题与描述');
                 $this->ensureMeta($site);
             }
@@ -359,16 +360,21 @@ class SiteGenerator
         }
         $title = trim((string) $site->title);
         $description = trim((string) $site->description);
-        try {
-            $res = $this->ai->prompt(PromptType::SiteMeta, ['brand' => $this->brandContext($site)], $site)->json();
-            if ($title === '') {
-                $title = Str::limit(trim(strip_tags((string) ($res['title'] ?? ''))), 250, '');
+        // Two tries: an answer that is empty, in another language or reduced to nothing by the claim filter is asked again.
+        for ($try = 0; $try < 2 && ($title === '' || $description === ''); $try++) {
+            try {
+                $res = $this->ai->prompt(PromptType::SiteMeta, ['brand' => $this->brandContext($site)], $site)->json();
+            } catch (Throwable) {
+                continue;
             }
-            if ($description === '') {
-                $description = trim(strip_tags(SeoRules::stripClaims((string) ($res['description'] ?? ''), $this->brandContext($site))));
+            $newTitle = Str::limit(trim(strip_tags((string) ($res['title'] ?? ''))), 250, '');
+            if ($title === '' && $newTitle !== '') {
+                $title = $newTitle;
             }
-        } catch (Throwable) {
-            // Fallbacks below.
+            $newDescription = trim(strip_tags(SeoRules::stripClaims((string) ($res['description'] ?? ''), $this->brandContext($site))));
+            if ($description === '' && mb_strlen($newDescription) >= 30 && LanguageDetector::matches($newDescription, $site->language())) {
+                $description = $newDescription;
+            }
         }
 
         $profile = $site->brandProfile;

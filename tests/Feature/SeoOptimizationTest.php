@@ -73,7 +73,13 @@ class SeoOptimizationTest extends TestCase
         app(SiteGenerator::class)->ensureMeta($site);
 
         $this->assertSame('Galaxy Run: jogo de corrida espacial grátis', $site->fresh()->title);
-        $this->assertNotEmpty($site->fresh()->description);
+        $this->assertSame('Baixe Galaxy Run e corra entre planetas.', $site->fresh()->description, 'an empty description is written by the AI');
+
+        // Admin title kept, description left empty: only the description is filled.
+        $site->forceFill(['title' => 'Meu título', 'description' => null])->save();
+        app(SiteGenerator::class)->ensureMeta($site->fresh());
+        $this->assertSame('Meu título', $site->fresh()->title);
+        $this->assertSame('Baixe Galaxy Run e corra entre planetas.', $site->fresh()->description);
     }
 
     public function test_home_uses_the_admin_meta_and_columns_use_their_own_name(): void
