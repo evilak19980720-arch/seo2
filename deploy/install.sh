@@ -4,11 +4,11 @@
 #   curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/site-network-platform/deploy/install.sh | sudo bash
 #
 # 无人值守：提前用环境变量给出答案，例如
-#   curl -fsSL .../install.sh | sudo ADMIN_EMAIL=me@example.com bash
+#   curl -fsSL .../install.sh | sudo ADMIN_USER=admin bash
 # 不填 ADMIN_DOMAIN 时后台先用 http://服务器IP/admin，之后用 sitectl domain <域名> 换成域名。
 #
 # 可选环境变量：
-#   ADMIN_DOMAIN  ADMIN_EMAIL  CF_API_TOKEN  CF_ACCOUNT_ID  TIMEZONE(America/Sao_Paulo)
+#   ADMIN_DOMAIN  ADMIN_USER(admin)  CF_API_TOKEN  CF_ACCOUNT_ID  TIMEZONE(America/Sao_Paulo)
 #   CF_ONLY=yes|no（80/443 只放行 Cloudflare；用 IP 时固定 no，用域名时默认 yes）  INSTALL_LIGHTHOUSE=yes|no（默认 yes）
 #   REPO  BRANCH  APP_DIR(/var/www/site-network)
 set -Eeuo pipefail
@@ -74,8 +74,10 @@ else
   USE_IP=no
   [[ "$ADMIN_DOMAIN" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "后台域名格式不对：$ADMIN_DOMAIN"
 fi
-ask ADMIN_EMAIL "管理员邮箱"
-[[ "$ADMIN_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "邮箱格式不对：$ADMIN_EMAIL"
+# 旧的 ADMIN_EMAIL 变量仍可用：取 @ 前面的部分当账号
+[ -z "${ADMIN_USER:-}" ] && [ -n "${ADMIN_EMAIL:-}" ] && ADMIN_USER=$(printf '%s' "${ADMIN_EMAIL%%@*}" | tr -cd 'A-Za-z0-9_.-')
+ask ADMIN_USER "后台登录账号（字母、数字、_ . -）" "admin"
+[[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{3,60}$ ]] || die "账号只能用 3-60 位字母、数字、_ . -：$ADMIN_USER"
 ask CF_API_TOKEN "Cloudflare API Token（可回车跳过，之后在后台填）"
 CF_ACCOUNT_ID=${CF_ACCOUNT_ID:-}
 if [ -n "$CF_API_TOKEN" ]; then ask CF_ACCOUNT_ID "Cloudflare Account ID（可回车跳过）"; fi
@@ -262,7 +264,7 @@ CONTENT_PROCS=$(( CPUS )); [ "$CONTENT_PROCS" -lt 2 ] && CONTENT_PROCS=2; [ "$CO
 INSTALL_JSON=$(mktemp "$APP_HOME/install.XXXX.json")
 jq -n \
   --arg domain "$ADMIN_DOMAIN" --arg ip "$SERVER_IP" --arg tz "$TIMEZONE" \
-  --arg email "$ADMIN_EMAIL" --arg apass "$ADMIN_PASS" \
+  --arg auser "$ADMIN_USER" --arg apass "$ADMIN_PASS" \
   --arg dbpass "$DB_PASS" --arg rpass "$REDIS_PASS" \
   --arg cft "$CF_API_TOKEN" --arg cfa "$CF_ACCOUNT_ID" \
   --arg lh "$LH_BIN" --arg chrome "$CHROME_BIN" --arg shell "$SHELL_BIN" --arg gen "$GEN_PROCS" \
@@ -270,7 +272,7 @@ jq -n \
     db: {host: "127.0.0.1", port: "3306", database: "site_network", username: "site_network", password: $dbpass},
     redis: {host: "127.0.0.1", port: "6379", password: $rpass},
     system: {admin_domain: $domain, server_ip: $ip, timezone: $tz},
-    admin: {email: $email, password: $apass, mfa: true},
+    admin: {username: $auser, password: $apass, mfa: false},
     services: {cloudflare_api_token: $cft, cloudflare_account_id: $cfa},
     env: {LIGHTHOUSE_BIN: $lh, CHROME_PATH: $chrome, CHROMIUM_BIN: $shell, GENERATION_CONCURRENCY: $gen,
           LOG_STACK: "daily", LOG_LEVEL: "warning"}
@@ -417,8 +419,8 @@ cat > "$SUMMARY" <<EOF
 站群管理平台 · 安装信息（$(date '+%F %T')）
 
 后台地址：  $ADMIN_URL
-管理员：    $ADMIN_EMAIL
-初始密码：  $ADMIN_PASS      （首次登录需绑定两步验证，请尽快修改密码）
+登录账号：  $ADMIN_USER
+初始密码：  $ADMIN_PASS      （登录后请尽快修改密码；两步验证可在个人资料里绑定）
 后台证书：  $CERT_NOTE
 
 服务器 IP： $SERVER_IP

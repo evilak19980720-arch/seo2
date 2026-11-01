@@ -8,12 +8,12 @@
 curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/site-network-platform/deploy/install.sh | sudo bash
 ```
 
-脚本会问几个问题，除了管理员邮箱都可以直接回车：
+脚本会问几个问题，都可以直接回车：
 
 | 问题 | 说明 |
 | --- | --- |
 | 后台域名 | 直接回车先用服务器 IP（`http://IP/admin`，不需要证书）；之后用 `sitectl domain` 换成域名 |
-| 管理员邮箱 | 登录账号；密码自动生成 |
+| 后台登录账号 | 默认 `admin`，只能用字母、数字、`_ . -`；密码自动生成 |
 | Cloudflare API Token | 可跳过，之后在后台填；用域名时填了会自动把后台域名指向本机并签发证书，不填先用自签证书 |
 | 系统时区 | 默认 `America/Sao_Paulo` |
 | 80/443 只允许 Cloudflare | 只在用域名时问，默认 yes，源站 IP 被扫也打不开网站；用 IP 时不开启。SSH 不受影响 |
@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/site-network-platform/deploy/install.sh \
-  | sudo ADMIN_DOMAIN=admin.example.com ADMIN_EMAIL=me@example.com CF_API_TOKEN=xxxx CF_ONLY=yes bash
+  | sudo ADMIN_DOMAIN=admin.example.com ADMIN_USER=admin CF_API_TOKEN=xxxx CF_ONLY=yes bash
 ```
 
 其他可用变量：`CF_ACCOUNT_ID`、`TIMEZONE`、`INSTALL_LIGHTHOUSE=no`、`BRANCH`、`APP_DIR`。
@@ -48,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 
 ## 2. 装完之后
 
-1. **登录后台**：用 IP 安装的打开 `http://服务器IP/admin`；用域名安装的打开 `https://后台域名/admin`（没填 Cloudflare Token 时，先在 Cloudflare 把后台域名的 A 记录指向服务器 IP，打开橙色云，SSL/TLS 选「完全」）。首次登录绑定两步验证，修改初始密码。不强制 HTTPS，后台在 HTTP 下也能用。
+1. **登录后台**：用 IP 安装的打开 `http://服务器IP/admin`；用域名安装的打开 `https://后台域名/admin`（没填 Cloudflare Token 时，先在 Cloudflare 把后台域名的 A 记录指向服务器 IP，打开橙色云，SSL/TLS 选「完全」）。用安装时的账号和初始密码登录，尽快修改密码；两步验证不强制，可在个人资料里绑定。不强制 HTTPS，后台在 HTTP 下也能用。
 2. **换成域名**（用 IP 安装的，准备好域名后）：`sudo sitectl domain admin.example.com`。后台填了 Cloudflare Token 的话会自动建 DNS、签发正式证书；否则先用自签证书。换完以后服务器 IP 仍能打开后台。
 3. **全局配置**：Cloudflare Token、AI 服务商、Google 服务账号、发布配额。默认游戏库的图片存在 OSS 上（`library/` 路径），OSS 要配置成同一个 bucket，游戏图片才能显示。
 4. 填好 Cloudflare Token 后，把后台的自签证书换成正式证书：`sudo sitectl cert`。
