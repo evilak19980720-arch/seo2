@@ -208,7 +208,7 @@ cd "$APP_DIR"
 git log --oneline -1
 [ -f .env ] || cp .env.example .env
 COMPOSER_ALLOW_SUPERUSER=1 $PHP /usr/local/bin/composer install --no-dev -o --no-interaction --no-progress
-$PHP artisan key:generate --force -q
+grep -q "^APP_KEY=base64:" .env || $PHP artisan key:generate --force -q   # 重跑时保留已有密钥
 chown -R $APP_USER:$APP_USER "$APP_DIR" "$APP_HOME"
 chmod 600 .env
 
