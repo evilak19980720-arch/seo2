@@ -676,6 +676,7 @@ class SiteRenderer
             ."--c-primary:{$c['primary']};--c-on-primary:{$c['on_primary']};--c-secondary:{$c['secondary']};--c-on-secondary:{$c['on_secondary']};"
             ."--c-accent:{$c['accent']};--c-on-accent:".Color::readableOn($c['accent']).';'
             ."--c-bg:{$c['background']};--c-surface:{$c['surface']};--c-text:{$c['text']};--c-muted:{$c['muted']};--c-link:{$c['link']};"
+            .self::contrastTokens($c)
             .'--f-heading:'.$fontFamily($d['fonts']['heading']).';--f-body:'.$fontFamily($d['fonts']['body']).';'
             .'--radius:'.$theme['radius'][$d['radius']].';--space:'.$theme['density'][$d['density']].';--shadow:'.$theme['shadow'][$d['shadow']].'}'."\n";
 
@@ -686,6 +687,47 @@ class SiteRenderer
         }
 
         return $this->scrambler()?->css($css) ?? $css;
+    }
+
+    /**
+     * Colours worked out here so every footer variant, page frame, skin and
+     * stage block stays readable whatever palette the reference gave.
+     * The secondary (stage) colour keeps at least 7:1 against its text, so
+     * second-tier text, raised panels and light gradients on it still pass
+     * 4.5:1; each second-tier text and highlight colour is checked against
+     * the surface it sits on. --c-deep is the darker stage (footer variant
+     * "dark"), with its own text colour. Opacity is never used for text.
+     */
+    public static function contrastTokens(array $c): string
+    {
+        $tones = function (string $bg) use ($c): array {
+            $bg = Color::ensureContrast($bg, Color::readableOn($bg), 7);
+            $on = Color::readableOn($bg);
+            // Second-tier text and the highlight also sit on raised panels (8% towards the text colour).
+            $panel = Color::mix($bg, $on, 0.08);
+            $readable = fn (string $fg) => Color::ensureContrast(Color::ensureContrast($fg, $bg, 4.6), $panel, 4.6);
+
+            return [$bg, $on, $readable(Color::mix($on, $bg, 0.25)), $readable($c['accent'])];
+        };
+        $away = fn (string $color, string $text, float $w) => Color::mix($color, Color::contrast('#000000', $text) > Color::contrast('#ffffff', $text) ? '#000000' : '#ffffff', $w);
+
+        [$stage, $onStage, $stageMuted, $stageHi] = $tones($c['secondary']);
+        [$deep, $onDeep, $deepMuted, $deepHi] = $tones(Color::mix($stage, '#000000', 0.3));
+        $surfaceMuted = Color::ensureContrast($c['muted'], $c['surface'], 4.6);
+        $surfaceHi = Color::ensureContrast($c['accent'], $c['surface'], 4.6);
+        $onPrimary = $c['on_primary'] ?? Color::readableOn($c['primary']);
+        $onAccent = Color::readableOn($c['accent']);
+        // Gradients run from a colour away from its text colour, never towards it, and blend in the accent only while that stays readable.
+        $primaryDeep = $away($c['primary'], $onPrimary, 0.3);
+        $primaryTwo = Color::mix($c['primary'], $c['accent'], 0.45);
+        $primaryTwo = Color::contrast($onPrimary, $primaryTwo) >= 4.5 ? $primaryTwo : $primaryDeep;
+        $accentButton = Color::ensureContrast($c['accent'], $onAccent, 4.6);
+        $accentDeep = $away($accentButton, $onAccent, 0.3);
+
+        return "--c-secondary:{$stage};--c-on-secondary:{$onStage};--c-secondary-muted:{$stageMuted};--c-secondary-hi:{$stageHi};"
+            ."--c-deep:{$deep};--c-on-deep:{$onDeep};--c-deep-muted:{$deepMuted};--c-deep-hi:{$deepHi};"
+            ."--c-surface-muted:{$surfaceMuted};--c-surface-hi:{$surfaceHi};"
+            ."--c-primary-deep:{$primaryDeep};--c-primary-2:{$primaryTwo};--c-accent-button:{$accentButton};--c-accent-deep:{$accentDeep};";
     }
 
     /**
