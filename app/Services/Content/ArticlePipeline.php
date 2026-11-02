@@ -17,7 +17,6 @@ use App\Services\Render\HtmlSanitizer;
 use App\Services\Render\SeoHead;
 use App\Services\Sites\PictureRole;
 use App\Services\Sites\ReferenceLibrary;
-use App\Support\Media;
 use App\Support\Settings;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -178,31 +177,23 @@ class ArticlePipeline
     }
 
     /**
-     * Replace the model's <figure data-illustration="…"> placeholders with
-     * AI-generated pictures stored on the media disk (OSS). Without an image
-     * model, or when generation fails, a brand picture or a random picture
-     * downloaded from the reference site takes the place (never one twice in
-     * an article), else the placeholder is dropped.
+     * Replace the model's <figure data-illustration="…"> placeholders with a
+     * brand picture or a picture from the reference site, those that fit the
+     * topic first (never one twice in an article), else the placeholder is
+     * dropped. Articles never get AI pictures: only the home page's first
+     * screen does (user decision 2026-11-02).
      */
     public function illustrate(Site $site, Keyword $keyword, string $html, ?string $featured = null): string
     {
         $spare = $this->sparePictures($site, $featured, $keyword->keyword);
         $made = 0;
 
-        return preg_replace_callback('/<figure\b[^>]*data-illustration\s*=\s*(["\'])(.*?)\1[^>]*>.*?<\/figure>/is', function ($m) use ($site, $keyword, &$spare, &$made) {
+        return preg_replace_callback('/<figure\b[^>]*data-illustration\s*=\s*(["\'])(.*?)\1[^>]*>.*?<\/figure>/is', function ($m) use (&$spare, &$made) {
             $what = trim(html_entity_decode(strip_tags($m[2])));
             if ($what === '' || $made >= 3) {
                 return '';
             }
-            $path = null;
-            $binary = $this->ai->image("Editorial illustration for a website article about \"{$keyword->keyword}\" ({$site->product_name}, {$site->typeConfig()['label']}). Picture: {$what}. Clean modern digital illustration, vivid colours, no text, letters, logos, watermarks or real people.", $site);
-            if ($binary !== null) {
-                $info = @getimagesizefromstring($binary);
-                $ext = [IMAGETYPE_PNG => 'png', IMAGETYPE_JPEG => 'jpg', IMAGETYPE_WEBP => 'webp'][$info[2] ?? 0] ?? 'png';
-                $candidate = "articles/{$site->id}/".md5($binary).".{$ext}";
-                $path = Media::put($candidate, $binary) ? $candidate : null;
-            }
-            $path ??= $spare->shift();
+            $path = $spare->shift();
             if ($path === null) {
                 return '';
             }

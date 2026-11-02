@@ -2,11 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Enums\ArticleStatus;
 use App\Enums\SiteStatus;
 use App\Models\AiProvider;
 use App\Services\Content\ArticlePipeline;
-use App\Services\Content\PublishScheduler;
 use App\Services\Render\StaticSiteBuilder;
 use App\Services\Sites\ReferenceLibrary;
 use App\Services\Sites\SiteDataGenerator;
@@ -48,33 +46,21 @@ class IllustrationTest extends TestCase
         return $site->fresh(['domain', 'brandProfile']);
     }
 
-    public function test_article_placeholders_become_ai_pictures(): void
+    public function test_articles_never_get_ai_pictures_even_with_an_image_model(): void
     {
-        $calls = 0;
-        Http::fake(['ai.test/v1/images/*' => function () use (&$calls) {
-            $calls++;
-
-            return Http::response(['data' => [['b64_json' => base64_encode(self::png())]]]);
-        }]);
+        Http::fake(['ai.test/v1/images/*' => Http::response(['data' => [['b64_json' => base64_encode(self::png())]]])]);
         $this->fakeAi(['article' => ['title' => 'Como jogar Galaxy Run', 'slug' => 'como-jogar-galaxy-run', 'meta_title' => 'Como jogar', 'meta_description' => 'Guia.', 'html' => $this->illustratedArticle()], 'polished' => $this->illustratedArticle()]);
         AiProvider::query()->update(['image_model' => 'gpt-image-1']);
-        $site = $this->liveSite();
+        Media::put('brand/one.png', self::png());
+        Media::put('brand/two.png', self::png());
+        $site = $this->liveSite(['media' => [['type' => 'image', 'path' => 'brand/one.png', 'alt' => 'Um'], ['type' => 'image', 'path' => 'brand/two.png', 'alt' => 'Dois']]]);
 
         $article = app(ArticlePipeline::class)->generateNext($site);
 
-        $this->assertSame(2, $calls);
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), '/images/'));
         $this->assertStringNotContainsString('data-illustration', $article->body);
-        $this->assertSame(2, preg_match_all('/<img[^>]+src="media:articles\/'.$site->id.'\/[0-9a-f]{32}\.png"/', $article->body));
-        $this->assertStringContainsString('alt="A spaceship dodging asteroids"', $article->body);
-        foreach (glob(storage_path('app/public/articles/'.$site->id.'/*')) ?: [] as $f) {
-            $this->assertNotFalse(getimagesize($f));
-        }
-
-        $article->update(['status' => ArticleStatus::Queued]);
-        app(PublishScheduler::class)->publish($article->fresh());
-        $html = file_get_contents(StaticSiteBuilder::dirFor($site).'/'.$article->path().'/index.html');
-        $this->assertStringNotContainsString('media:', $html);
-        $this->assertMatchesRegularExpression('#<figure><img[^>]+src="[^"]*/media/[^"]+"[^>]+width="\d+"#', $html);
+        $this->assertStringNotContainsString('media:articles/', $article->body);
+        $this->assertMatchesRegularExpression('#src="media:brand/(one|two)\.png"#', $article->body, 'placeholders take the brand pictures');
     }
 
     public function test_without_an_image_model_brand_pictures_or_nothing(): void

@@ -533,6 +533,14 @@ class ThemeContext
         return $this->slots = $slots;
     }
 
+    /** The only slot an AI picture may fill: the home page's first-screen hero / banner. */
+    public function aiSlot(): ?string
+    {
+        $slot = $this->pictureSlots()[0] ?? null;
+
+        return $slot !== null && str_ends_with($slot, ':home') && ! str_starts_with($slot, 'cover:') ? $slot : null;
+    }
+
     /** Content pages without a hero get a cover picture; legal, utility and form pages do not. */
     protected function wantsCover(string $type, array $blocks): bool
     {
@@ -567,7 +575,7 @@ class ThemeContext
         if ($index !== false && isset($real[$index])) {
             return ['path' => $real[$index]['path'], 'alt' => filled($real[$index]['alt'] ?? null) ? $real[$index]['alt'] : $this->brand->product_name];
         }
-        $ai = $this->site->ai_images[$slot] ?? null;
+        $ai = $slot === $this->aiSlot() ? ($this->site->ai_images[$slot] ?? null) : null;
         if (filled($ai['path'] ?? null)) {
             return ['path' => $ai['path'], 'alt' => $ai['alt'] ?? $this->brand->product_name];
         }
@@ -732,9 +740,8 @@ class ThemeContext
 
             return $img;
         }
-        $shot = $entry->collection === 'game' ? ($this->site->ai_images['shot:'.$entry->slug]['path'] ?? null) : null;
 
-        return filled($shot) ? $this->image($shot, $maxWidth) : null;
+        return null;
     }
 
     public function entryFallback(Entry $entry, int $maxWidth = 640): ?array
