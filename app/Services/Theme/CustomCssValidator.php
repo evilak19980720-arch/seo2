@@ -106,7 +106,9 @@ class CustomCssValidator
             // Always a plain hex here: the tokens below are derived from it, and a var() would refer to itself.
             $fg = self::resolve($decls['color'] ?? '', $colors);
             if ($fg !== null) {
-                $text = Color::ensureContrast($fg, $bg, 4.5);
+                // 7:1, since theme rules dim some of this text (links and notes at 70-80% opacity).
+                // A colour that clashes outright (dark brown on navy) gives way to plain light or dark text.
+                $text = Color::contrast($fg, $bg) < 3 ? Color::readableOn($bg) : Color::ensureContrast($fg, $bg, 7);
             } else {
                 // Spelled out even when the page text would do: the rule may sit inside a coloured header or footer.
                 $text = $colors['text'] ?? '#111111';
@@ -114,7 +116,7 @@ class CustomCssValidator
             }
             $decls['color'] = $text;
             $decls += [
-                '--c-text' => $text, '--c-link' => $text, '--c-muted' => Color::mix($text, $bg, 0.22),
+                '--c-text' => $text, '--c-link' => $text, '--c-muted' => Color::ensureContrast(Color::mix($text, $bg, 0.22), $bg, 4.5),
                 '--c-bg' => $bg, '--c-surface' => Color::mix($bg, $text, 0.08), '--line' => Color::mix($bg, $text, 0.16),
                 // Outline buttons keep the brand colour only where it stands out on this background.
                 '--c-outline' => Color::contrast($colors['primary'] ?? $text, $bg) >= 3 ? ($colors['primary'] ?? $text) : $text,
@@ -147,6 +149,37 @@ class CustomCssValidator
             return null;
         }
         $map = ['primary' => 'primary', 'on-primary' => 'on_primary', 'secondary' => 'secondary', 'on-secondary' => 'on_secondary', 'accent' => 'accent', 'bg' => 'background', 'surface' => 'surface', 'text' => 'text', 'muted' => 'muted', 'link' => 'link'];
+        // A gradient of mostly opaque stops (e.g. "linear-gradient(rgba(2,6,23,.6), rgba(4,18,51,.9))" over a dark
+        // page) reads as the average of its stops; one with see-through stops is left unknown.
+        if (preg_match('/gradient\(/i', $value) && ! preg_match('/transparent/i', $value)) {
+            preg_match_all('/var\(--c-([a-z-]+)\)|#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/i', $value, $stops, PREG_SET_ORDER);
+            $rgb = [];
+            foreach ($stops as $stop) {
+                if (! empty($stop[1])) {
+                    $hex = $colors[$map[strtolower($stop[1])] ?? ''] ?? null;
+                    if (! $hex || ! Color::isHex($hex)) {
+                        return null;
+                    }
+                    $rgb[] = Color::rgb(Color::normalize($hex));
+                } elseif (str_starts_with($stop[0], '#')) {
+                    if (! Color::isHex(substr($stop[0], 0, 7)) || (strlen($stop[0]) === 9 && hexdec(substr($stop[0], 7, 2)) < 128)) {
+                        return null;
+                    }
+                    $rgb[] = Color::rgb(Color::normalize(substr($stop[0], 0, strlen($stop[0]) === 9 ? 7 : strlen($stop[0]))));
+                } else {
+                    $parts = array_map('floatval', preg_split('/[\s,\/]+/', trim(preg_replace('/^rgba?\(|\)$/i', '', $stop[0]))));
+                    if (count($parts) < 3 || (isset($parts[3]) && $parts[3] < 0.5)) {
+                        return null;
+                    }
+                    $rgb[] = array_slice($parts, 0, 3);
+                }
+            }
+            if ($rgb === []) {
+                return null;
+            }
+
+            return Color::toHex(array_map(fn ($i) => array_sum(array_column($rgb, $i)) / count($rgb), [0, 1, 2]));
+        }
         if (preg_match('/(var\(--c-([a-z-]+)\)|#[0-9a-f]{3,8}\b|rgba?\([^)]*\))/i', $value, $m, PREG_OFFSET_CAPTURE)) {
             // A colour mixed with transparency, or one with alpha, shows what is behind it.
             if (preg_match('/transparent/i', $value) || preg_match('/rgba\([^)]*,\s*0?\.\d+\s*\)|#[0-9a-f]{8}\b/i', $m[0][0])) {

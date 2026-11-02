@@ -8,8 +8,11 @@ use App\Services\Content\Similarity;
 use App\Services\Render\HtmlSanitizer;
 use App\Services\Render\InternalLinker;
 use App\Services\Render\SeoHead;
+use App\Services\Sites\SiteDataGenerator;
+use App\Services\Theme\BarIcons;
 use App\Services\Theme\Color;
 use App\Services\Theme\CustomCssValidator;
+use App\Services\Theme\MenuIcons;
 use Tests\TestCase;
 
 class ThemeAndContentTest extends TestCase
@@ -129,21 +132,34 @@ class ThemeAndContentTest extends TestCase
         $this->assertGreaterThanOrEqual(4.5, Color::contrast($m[1], $m[2]));
     }
 
+    public function test_ai_css_on_a_dark_gradient_gets_readable_text(): void
+    {
+        // ai-token.icu: light theme tokens, the AI painted the footer with a navy gradient and muted (dark brown) text.
+        $colors = ['primary' => '#005dfe', 'on_primary' => '#ffffff', 'secondary' => '#ffaa09', 'on_secondary' => '#111111', 'accent' => '#ffe7b8', 'background' => '#ffaa09', 'surface' => '#fff3dc', 'text' => '#111111', 'muted' => '#45330f', 'link' => '#111111'];
+        $css = CustomCssValidator::themeSafe('.footer{color:var(--c-muted);background:linear-gradient(rgba(2,6,23,.6),rgba(4,18,51,.9))} .x{background:linear-gradient(transparent,#000)}', $colors);
+
+        $this->assertStringContainsString('.footer{color:#ffffff;', $css);
+        $this->assertMatchesRegularExpression('/--c-muted:(#[0-9a-f]{6})/', $css);
+        preg_match('/--c-muted:(#[0-9a-f]{6});--c-bg:(#[0-9a-f]{6})/', $css, $m);
+        $this->assertGreaterThanOrEqual(4.5, Color::contrast($m[1], $m[2]));
+        $this->assertStringContainsString('.x{background:linear-gradient(transparent,#000)}', $css, 'see-through gradients stay unknown');
+    }
+
     public function test_bottom_bar_icons_follow_the_page_and_differ_between_sites(): void
     {
-        $this->assertSame('promo', \App\Services\Theme\BarIcons::topic('promotions'));
-        $this->assertSame('games', \App\Services\Theme\BarIcons::topic('live_games'), 'unknown types fall back to words in their name');
-        $this->assertSame('more', \App\Services\Theme\BarIcons::topic('legal_stuff'));
-        foreach (\App\Services\Theme\BarIcons::GLYPHS as $topic => $shapes) {
+        $this->assertSame('promo', BarIcons::topic('promotions'));
+        $this->assertSame('games', BarIcons::topic('live_games'), 'unknown types fall back to words in their name');
+        $this->assertSame('more', BarIcons::topic('legal_stuff'));
+        foreach (BarIcons::GLYPHS as $topic => $shapes) {
             $this->assertCount(5, array_unique($shapes), $topic);
         }
-        $this->assertCount(50, array_unique(array_map('serialize', \App\Services\Theme\BarIcons::sets())), '50 icon sets');
-        $shapes = collect(range(1, 200))->map(fn ($site) => \App\Services\Theme\BarIcons::svg('games', (string) $site))->unique();
+        $this->assertCount(50, array_unique(array_map('serialize', BarIcons::sets())), '50 icon sets');
+        $shapes = collect(range(1, 200))->map(fn ($site) => BarIcons::svg('games', (string) $site))->unique();
         $this->assertGreaterThan(80, $shapes->count(), 'sites draw different icons');
-        $menus = collect(range(1, 400))->map(fn ($site) => \App\Services\Theme\MenuIcons::pick((string) $site)['key'])->unique();
-        $this->assertCount(50, \App\Services\Theme\MenuIcons::all());
+        $menus = collect(range(1, 400))->map(fn ($site) => MenuIcons::pick((string) $site)['key'])->unique();
+        $this->assertCount(50, MenuIcons::all());
         $this->assertGreaterThan(45, $menus->count(), 'menu buttons differ between sites');
-        $this->assertSame(\App\Services\Theme\BarIcons::svg('games', '7#1'), \App\Services\Theme\BarIcons::svg('games', '7#1'), 'stable per site');
+        $this->assertSame(BarIcons::svg('games', '7#1'), BarIcons::svg('games', '7#1'), 'stable per site');
     }
 
     public function test_fixed_wording_has_alternatives_in_every_language_that_keep_the_default_first(): void
@@ -170,7 +186,7 @@ class ThemeAndContentTest extends TestCase
 
     public function test_game_parameters_are_kept_only_when_plausible(): void
     {
-        $f = fn ($k, $v) => \App\Services\Sites\SiteDataGenerator::gameFigure($k, $v);
+        $f = fn ($k, $v) => SiteDataGenerator::gameFigure($k, $v);
         $this->assertSame('96.5%', $f('rtp', '96,50 %'));
         $this->assertNull($f('rtp', '120%'));
         $this->assertNull($f('reels', '15'));
