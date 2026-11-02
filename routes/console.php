@@ -204,3 +204,14 @@ Artisan::command('sites:redraw-art {domain : 站点域名，all 表示全部站�
     }
     $this->info($sites->isEmpty() ? '没有带 AI 配图的站点' : '完成，画好后页面自动更新');
 })->purpose('Drop a site\'s AI pictures and draw them again with the current art direction');
+
+Artisan::command('sites:look {domain}', function (string $domain) {
+    $site = \App\Models\Site::whereHas('domain', fn ($d) => $d->where('name', $domain))->first();
+    if (! $site) {
+        $this->error('没有这个站点');
+
+        return;
+    }
+    $d = (array) $site->design_config;
+    $this->line(json_encode(['colors' => $d['colors'] ?? null, 'look' => $d['look'] ?? null, 'style' => $d['style'] ?? null, 'navigation' => $d['navigation'] ?? null, 'variants' => $d['variants'] ?? null, 'fonts' => $d['fonts'] ?? null, 'custom_css' => mb_substr((string) $site->custom_css, 0, 3000)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+})->purpose('Print a site\'s design picks (colours, frame, skin, variants) for debugging');
