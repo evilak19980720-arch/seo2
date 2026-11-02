@@ -56,7 +56,14 @@ class SiteArtTest extends TestCase
         $this->assertNotEmpty(array_filter($slots, fn ($s) => str_starts_with($s, 'cover:')), 'main columns have covers');
         $this->assertNotContains('cover:privacy', $slots, 'legal pages stay plain');
         $missing = $art->missing($site);
-        $this->assertSame(array_slice($slots, 0, 20), $missing);
+        $ctx = $art->context($site);
+        $menu = $ctx->menuTypes();
+        $this->assertNotEmpty($menu);
+        $this->assertSame('hero:home', $missing[0]);
+        foreach (array_slice($missing, 1) as $slot) {
+            $this->assertContains(explode(':', $slot)[1], $menu, 'only header menu columns get AI pictures');
+        }
+        $this->assertLessThan(count($slots), count($missing), 'pages outside the menu get none');
 
         $task = GenerationTask::create(['site_id' => $site->id, 'type' => 'full', 'status' => 'succeeded']);
         GenerateSiteArtJob::dispatchSync($site, $task);
@@ -73,7 +80,7 @@ class SiteArtTest extends TestCase
         $home = file_get_contents(StaticSiteBuilder::dirFor($site).'/index.html');
         $this->assertMatchesRegularExpression('#<img[^>]+src="[^"]*/media/[^"]+"#', $home, 'the home hero shows its picture');
         $this->assertMatchesRegularExpression('#<meta property="og:image" content="https://[^"]+/media/#', $home, 'and it is the share image');
-        $cover = collect($slots)->first(fn ($s) => str_starts_with($s, 'cover:'));
+        $cover = collect($missing)->first(fn ($s) => str_starts_with($s, 'cover:'));
         $page = $site->pages()->where('type', explode(':', $cover)[1])->sole();
         $this->assertMatchesRegularExpression('#<div class="container page-cover"><picture>.*?<img[^>]+fetchpriority="high"#s', file_get_contents(StaticSiteBuilder::dirFor($site).'/'.trim($page->slug, '/').'/index.html'));
 

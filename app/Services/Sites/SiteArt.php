@@ -10,6 +10,7 @@ use App\Services\Render\StaticSiteBuilder;
 use App\Services\Render\ThemeContext;
 use App\Support\Media;
 use App\Support\Settings;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 /**
@@ -69,9 +70,11 @@ class SiteArt
     {
         $ctx = $this->context($site);
         $made = 0;
-        foreach ($this->missing($site, $ctx) as $slot) {
+        $missing = $this->missing($site, $ctx);
+        $briefs = $this->briefs($site, $ctx, $missing);
+        foreach ($missing as $slot) {
             [$block, $type] = explode(':', $slot, 2);
-            $binary = $this->ai->image($this->prompt($site, $ctx, $block, $type), $site);
+            $binary = $this->ai->image($this->prompt($site, $ctx, $block, $type, $briefs[$slot] ?? null), $site);
             if ($binary === null) {
                 $progress && $progress('AI 配图失败（'.($ctx->pages->get($type)->title ?? $type).'），这里和剩下的位置用参考站图片。原因：'.($this->ai->lastImageError ?? '未知'));
                 break;
@@ -116,16 +119,64 @@ class SiteArt
             .(isset($art['mood']) ? " Mood: {$art['mood']}." : '');
     }
 
-    public function prompt(Site $site, ThemeContext $ctx, string $block, string $type): string
+    /**
+     * One AI call that reads each column (its name, what the page says, the brand and the reference
+     * site) and writes a concrete scene for its picture, so pictures show what the column is about
+     * instead of a generic mood. Slots it does not answer fall back to the plain prompt.
+     *
+     * @param  array<int, string>  $slots
+     * @return array<string, string> slot => scene description (English)
+     */
+    public function briefs(Site $site, ThemeContext $ctx, array $slots): array
+    {
+        if ($slots === []) {
+            return [];
+        }
+        $pages = [];
+        foreach ($slots as $slot) {
+            $type = explode(':', $slot, 2)[1];
+            $page = $ctx->pages->get($type);
+            $text = trim(preg_replace('/\s+/u', ' ', strip_tags(implode(' ', Arr::flatten(array_filter((array) ($page->content ?? []), 'is_array'))))));
+            $pages[$slot] = [
+                'column' => $type === 'home' ? 'home page (first screen of the whole site)' : ($page->title ?? Str::headline($type)),
+                'summary' => Str::limit(trim(($page->meta_description ?? '').' '.$text), 700),
+            ];
+        }
+        $about = Str::limit(trim(($ctx->brand->tagline ?? '').'. '.($ctx->brand->description ?? $site->description ?? '').'. '.collect((array) ($ctx->brand->selling_points ?? []))->flatten()->filter(fn ($v) => is_string($v))->implode('; ')), 700);
+        $games = $site->entries()->where('collection', 'game')->orderBy('sort')->limit(8)->pluck('title')->implode(', ');
+        $messages = [
+            ['role' => 'system', 'content' => 'You are the art director of a premium brand website. You write image-generation briefs in English. Answer with JSON only.'],
+            ['role' => 'user', 'content' => "Website: {$site->product_name} ({$site->typeConfig()['label']}). About the brand: {$about}"
+                .($games !== '' ? " Games on the site: {$games}." : '')
+                ."\nArt direction: ".$this->style($site, $ctx)
+                ."\nFor each slot below write one brief (50-90 words) for a wide, impressive, high-end banner picture that clearly shows what that column is about"
+                .' (e.g. a game catalogue column shows a dazzling wall of game worlds; promotions show gifts, coins and celebration; help shows a friendly guide character; news shows a lively stage of announcements).'
+                .' Describe concrete subjects, composition (focal subject on one side, calm space on the other for a headline), lighting and colours from the art direction.'
+                .' Never ask for text, letters, numbers, logos, user interface, real people or real brands.'
+                ."\nSlots: ".json_encode($pages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                ."\nAnswer: {\"briefs\": {\"<slot>\": \"<brief>\"}}"],
+        ];
+        try {
+            $briefs = (array) ($this->ai->chat($messages, 'site_art', $site, [], true)->json()['briefs'] ?? []);
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return array_filter(array_intersect_key($briefs, array_flip($slots)), fn ($b) => is_string($b) && mb_strlen(trim($b)) > 20);
+    }
+
+    public function prompt(Site $site, ThemeContext $ctx, string $block, string $type, ?string $brief = null): string
     {
         $page = $ctx->pages->get($type);
         $about = trim(($page->title ?? Str::headline($type)).'. '.($page->meta_description ?? ''));
-        $what = $type === 'home'
-            ? "Wide first-screen key visual for the home page of {$site->product_name}'s official site: the brand's world at its most striking, one clear focal subject"
-            : "Wide cover picture for the \"{$about}\" page: a scene from the same world that shows this page's topic";
+        $what = $brief !== null
+            ? 'Scene: '.trim($brief)
+            : ($type === 'home'
+                ? "Wide first-screen key visual for the home page of {$site->product_name}'s official site: the brand's world at its most striking, one clear focal subject"
+                : "Wide cover picture for the \"{$about}\" page: a scene from the same world that shows this page's topic");
 
         return $this->style($site, $ctx)
-            ." {$what}, with calm empty space on one side for a headline."
+            .' '.rtrim($what, '. ').'. Wide banner composition with calm empty space on one side for a headline; high-end, cinematic, richly detailed, sharp.'
             .' Absolutely no text, letters, numbers, logos, watermarks, user interface, buttons, screenshots, real people or real brands (no text anywhere).';
     }
 }

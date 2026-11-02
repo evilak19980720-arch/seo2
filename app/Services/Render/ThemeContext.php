@@ -534,14 +534,26 @@ class ThemeContext
     }
 
     /**
-     * Slots an AI picture may fill: the home page's first-screen hero / banner and the cover (or
-     * hero / banner) of each main column. Detail pages, sub-pages, games and articles never get one.
+     * Slots an AI picture may fill: the home page's first-screen hero / banner and the picture of each
+     * column in the header menu (one per menu item). Other pages, games and articles never get one.
      *
      * @return array<int, string>
      */
     public function aiSlots(): array
     {
-        return $this->pictureSlots();
+        $types = ['home', ...$this->menuTypes()];
+
+        return array_values(array_filter($this->pictureSlots(), fn ($slot) => in_array(explode(':', $slot, 2)[1], $types, true)));
+    }
+
+    /** Page types of the header menu's top-level items, in menu order. */
+    public function menuTypes(): array
+    {
+        $byHref = collect(array_keys($this->site->typeConfig()['pages']))->push('blog')
+            ->filter(fn ($t) => $t === 'blog' || $this->pages->has($t))
+            ->mapWithKeys(fn ($t) => [$this->link($t)['href'] => $t]);
+
+        return collect($this->navLinks())->map(fn ($l) => $byHref[$l['href']] ?? null)->filter()->values()->all();
     }
 
     /** Content pages without a hero get a cover picture; legal, utility and form pages do not. */
