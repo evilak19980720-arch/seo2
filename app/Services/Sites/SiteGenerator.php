@@ -15,6 +15,7 @@ use App\Models\Page;
 use App\Models\Site;
 use App\Services\Ai\AiException;
 use App\Services\Ai\AiManager;
+use App\Services\Ai\AiResponse;
 use App\Services\Content\LanguageDetector;
 use App\Services\Content\SeoRules;
 use App\Services\Content\Similarity;
@@ -774,18 +775,18 @@ class SiteGenerator
             ? [...array_map(fn ($t) => [$t => $spec[$t]], array_keys(array_filter($spec, fn ($_, $t) => ! empty($types[$t]['split']), ARRAY_FILTER_USE_BOTH))),
                 ...array_chunk(array_filter($spec, fn ($_, $t) => empty($types[$t]['split']), ARRAY_FILTER_USE_BOTH), 4, true)]
             : [$spec];
+        // The chunks are written at the same time (up to the provider's concurrency limit).
+        $shared = ['brand' => $this->brandContext($site), 'reference_content' => $this->referenceContent($site), 'site_features' => $this->siteFeatures($site)];
         $pages = [];
-        foreach ($chunks as $chunk) {
-            try {
-                $pages += (array) ($this->ai->prompt(PromptType::PageContent, [
-                    'brand' => $this->brandContext($site),
-                    'pages' => json_encode($chunk, JSON_UNESCAPED_UNICODE),
-                    'reference_content' => $this->referenceContent($site),
-                    'site_features' => $this->siteFeatures($site),
-                ], $site)->json()['pages'] ?? []);
-            } catch (Throwable) {
-                // Defaults fill the pages of a failed chunk.
+        foreach ($this->ai->promptMany(PromptType::PageContent, array_map(fn ($chunk) => $shared + ['pages' => json_encode($chunk, JSON_UNESCAPED_UNICODE)], $chunks), $site) as $answer) {
+            if ($answer instanceof AiResponse) {
+                try {
+                    $pages += (array) ($answer->json()['pages'] ?? []);
+                } catch (Throwable) {
+                    // Defaults fill the pages of a chunk whose answer is not JSON.
+                }
             }
+            // A failed chunk: defaults fill its pages.
         }
 
         return $pages;

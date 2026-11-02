@@ -11,7 +11,9 @@ use App\Models\Prompt;
 use App\Models\Site;
 use App\Support\Settings;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -30,6 +32,69 @@ class AiManager
      * @param  array<int, string>  $images  image URLs or data URIs (needs a vision provider)
      */
     public function prompt(PromptType $type, array $vars, ?Site $site = null, array $images = [], bool $json = true): AiResponse
+    {
+        [$prompt, $messages] = $this->build($type, $vars, $site);
+        $response = $this->chat($messages, $type->value, $site, $images, $json);
+
+        return new AiResponse($response->text, $response->inputTokens, $response->outputTokens, $prompt->id, $response->truncated);
+    }
+
+    /**
+     * The same prompt with several sets of variables, sent at the same time (up to the provider's
+     * concurrency limit) instead of one after another. An answer that does not come back cleanly is
+     * asked again the normal way (backup provider and all), so the result matches prompt().
+     *
+     * @param  array<array-key, array<string, mixed>>  $varsList
+     * @return array<array-key, AiResponse|Throwable> one entry per key of $varsList
+     */
+    public function promptMany(PromptType $type, array $varsList, ?Site $site = null, bool $json = true): array
+    {
+        $results = [];
+        $provider = count($varsList) > 1 ? $this->candidates(AiPurpose::forCall($type->value))->first() : null;
+        $poolable = $provider && in_array($provider->driver, ['openai', 'azure'], true)
+            && ($provider->options['api'] ?? null) !== 'responses' && ! str_contains(strtolower((string) $provider->model), 'codex');
+        if ($poolable) {
+            $built = [];
+            foreach ($varsList as $key => $vars) {
+                try {
+                    $built[$key] = $this->build($type, $vars, $site);
+                } catch (Throwable $e) {
+                    $results[$key] = $e;
+                }
+            }
+            foreach (array_chunk($built, max(1, (int) $provider->max_concurrency), true) as $chunk) {
+                $responses = Http::pool(fn (Pool $pool) => collect($chunk)->map(function ($b, $key) use ($pool, $provider, $json) {
+                    $payload = ['model' => $provider->model, 'messages' => $b[1], 'max_tokens' => 16000] + ($json ? ['response_format' => ['type' => 'json_object']] : []);
+
+                    return $this->configure($pool->as((string) $key), $provider)->post('/chat/completions', $payload);
+                })->all());
+                foreach ($chunk as $key => [$prompt]) {
+                    $res = $responses[(string) $key] ?? null;
+                    $text = $res instanceof Response && $res->successful() ? $res->json('choices.0.message.content') : null;
+                    if (is_string($text) && $text !== '') {
+                        $in = (int) $res->json('usage.prompt_tokens', 0);
+                        $out = (int) $res->json('usage.completion_tokens', 0);
+                        $this->log($provider, $site, $type->value, $in, $out);
+                        $results[$key] = new AiResponse($text, $in, $out, $prompt->id, $res->json('choices.0.finish_reason') === 'length');
+                    }
+                }
+            }
+        }
+        foreach ($varsList as $key => $vars) {
+            if (! array_key_exists($key, $results)) {
+                try {
+                    $results[$key] = $this->prompt($type, $vars, $site, [], $json);
+                } catch (Throwable $e) {
+                    $results[$key] = $e;
+                }
+            }
+        }
+
+        return $results;
+    }
+
+    /** @return array{0: Prompt, 1: array<int, array{role: string, content: string}>} */
+    protected function build(PromptType $type, array $vars, ?Site $site): array
     {
         $prompt = Prompt::resolve($type, $site?->site_type, $site?->locale);
         if (! $prompt) {
@@ -50,9 +115,7 @@ class AiManager
         }
         $messages[] = ['role' => 'user', 'content' => $prompt->render($vars)];
 
-        $response = $this->chat($messages, $type->value, $site, $images, $json);
-
-        return new AiResponse($response->text, $response->inputTokens, $response->outputTokens, $prompt->id, $response->truncated);
+        return [$prompt, $messages];
     }
 
     /**
@@ -361,7 +424,12 @@ class AiManager
 
     protected function http(AiProvider $provider): PendingRequest
     {
-        $request = Http::baseUrl(rtrim($provider->base_url, '/'))->acceptJson()->timeout(180)->retry(2, 2000, throw: false);
+        return $this->configure(Http::retry(2, 2000, throw: false), $provider);
+    }
+
+    protected function configure(PendingRequest $request, AiProvider $provider): PendingRequest
+    {
+        $request = $request->baseUrl(rtrim($provider->base_url, '/'))->acceptJson()->timeout(180);
 
         if ($provider->driver === 'azure') {
             return $request->withHeaders(['api-key' => (string) $provider->api_key])

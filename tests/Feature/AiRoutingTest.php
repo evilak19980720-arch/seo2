@@ -70,6 +70,30 @@ class AiRoutingTest extends TestCase
         $this->assertSame('gpt-5', $this->openai->fresh()->model, 'the override is not saved on the provider');
     }
 
+    public function test_prompt_many_sends_at_once_and_failed_answers_go_the_normal_way(): void
+    {
+        $this->fakeChat();
+        $this->route(['site' => ['primary' => $this->openai->id, 'fallback' => $this->deepseek->id]]);
+        $vars = fn ($n) => ['brand' => "b{$n}", 'keywords' => 'k', 'facts' => ''];
+
+        $answers = app(AiManager::class)->promptMany(PromptType::SiteMeta, ['a' => $vars(1), 'b' => $vars(2), 'c' => $vars(3)]);
+        $this->assertSame(['a', 'b', 'c'], array_keys($answers));
+        foreach ($answers as $answer) {
+            $this->assertSame('openai.test', $answer->json()['from']);
+            $this->assertNotNull($answer->promptId);
+        }
+        Http::assertSentCount(3);
+    }
+
+    public function test_prompt_many_falls_back_to_the_backup(): void
+    {
+        $this->fakeChat(failing: ['openai.test']);
+        $this->route(['site' => ['primary' => $this->openai->id, 'fallback' => $this->deepseek->id]]);
+        $vars = fn ($n) => ['brand' => "b{$n}", 'keywords' => 'k', 'facts' => ''];
+        $answers = app(AiManager::class)->promptMany(PromptType::SiteMeta, [$vars(1), $vars(2)]);
+        $this->assertSame(['deepseek.test', 'deepseek.test'], array_map(fn ($a) => $a->json()['from'], $answers));
+    }
+
     public function test_backup_provider_takes_over_when_the_main_one_fails(): void
     {
         $this->fakeChat(failing: ['deepseek.test']);
