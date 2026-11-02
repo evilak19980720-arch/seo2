@@ -31,7 +31,7 @@ return [
         'label' => 'Google Gemini', 'group' => '国际', 'driver' => 'openai',
         'base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai',
         'models' => ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
-        'images' => ['imagen-4.0-fast-generate-001', 'imagen-4.0-generate-001'],
+        'images' => ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview'],
         'embedding' => 'gemini-embedding-001', 'vision' => true,
     ],
     'azure' => [
