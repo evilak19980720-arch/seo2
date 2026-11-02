@@ -75,6 +75,8 @@ class SiteArtTest extends TestCase
         foreach ($this->prompts as $prompt) {
             $this->assertStringStartsWith($style, $prompt, 'every picture shares the art direction');
             $this->assertStringContainsString('no other text', $prompt);
+            $this->assertStringContainsString('never cartoon', $prompt, 'people are realistic');
+            $this->assertStringContainsString('realistic, photographic adult', $prompt);
             $this->assertStringContainsString('"'.$site->product_name.'" as a big, bold title', $prompt, 'the site name is drawn in');
             if ($site->domain) {
                 $this->assertStringContainsString('"'.$site->domain->name.'" in smaller', $prompt, 'the domain sits below it');

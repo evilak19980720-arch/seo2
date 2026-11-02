@@ -25,11 +25,20 @@ class SiteArt
     /** Art directions; each site gets one, so sites of the network differ. */
     protected const STYLES = [
         'cinematic 3D render, soft volumetric light, depth of field',
-        'bold flat vector illustration, clean shapes, subtle grain',
+        'photorealistic advertising photography, crisp studio lighting, premium materials',
         'vibrant neon glow, dark ambient background, glossy highlights',
         'painterly digital art, rich textures, warm rim light',
-        'isometric 3D scene, toy-like materials, bright studio light',
-        'dreamy gradient illustration, floating elements, soft shadows',
+        'cinematic lifestyle photography, golden-hour light, shallow depth of field',
+        'luxury product-style 3D scene, reflective surfaces, soft shadows',
+    ];
+
+    /** English country names for when PHP has no intl extension (the countries of config/locales.php). */
+    protected const COUNTRIES = [
+        'BR' => 'Brazil', 'PT' => 'Portugal', 'MX' => 'Mexico', 'AR' => 'Argentina', 'CO' => 'Colombia', 'CL' => 'Chile', 'PE' => 'Peru', 'ES' => 'Spain',
+        'US' => 'the United States', 'GB' => 'the United Kingdom', 'CA' => 'Canada', 'AU' => 'Australia', 'IN' => 'India', 'PH' => 'the Philippines',
+        'ID' => 'Indonesia', 'VN' => 'Vietnam', 'TH' => 'Thailand', 'MY' => 'Malaysia', 'TR' => 'Turkey', 'RU' => 'Russia', 'DE' => 'Germany',
+        'FR' => 'France', 'IT' => 'Italy', 'NL' => 'the Netherlands', 'PL' => 'Poland', 'SA' => 'Saudi Arabia', 'AE' => 'the United Arab Emirates',
+        'EG' => 'Egypt', 'NG' => 'Nigeria', 'ZA' => 'South Africa', 'JP' => 'Japan', 'KR' => 'South Korea', 'TW' => 'Taiwan',
     ];
 
     public function __construct(protected AiManager $ai) {}
@@ -150,10 +159,11 @@ class SiteArt
                 .($games !== '' ? " Games on the site: {$games}." : '')
                 ."\nArt direction: ".$this->style($site, $ctx)
                 ."\nFor each slot below write one brief (50-90 words) for a wide, impressive, high-end banner picture that clearly shows what that column is about"
-                .' (e.g. a game catalogue column shows a dazzling wall of game worlds; promotions show gifts, coins and celebration; help shows a friendly guide character; news shows a lively stage of announcements).'
+                .' (e.g. a game catalogue column shows a dazzling wall of game worlds; promotions show gifts, coins and celebration; help shows a friendly local support agent; news shows a lively stage of announcements).'
                 .' Describe concrete subjects, a full-bleed composition that fills the whole canvas edge to edge (the main subject large and central, supporting elements and a richly detailed background reaching every corner, never an empty or plain half), lighting and colours from the art direction.'
                 .' The picture must feel like the grand key visual of this brand\'s official website: same world, same colour palette, same mood on every slot.'
-                .' Do not describe any text or lettering (the site name and address are added to the picture separately); never ask for logos, user interface, real people or real brands.'
+                .' '.$this->people($site)
+                .' Do not describe any text or lettering (the site name and address are added to the picture separately); never ask for logos, user interface, celebrities or real brands.'
                 ."\nSlots: ".json_encode($pages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
                 ."\nAnswer: {\"briefs\": {\"<slot>\": \"<brief>\"}}"],
         ];
@@ -183,8 +193,23 @@ class SiteArt
             .' Full-bleed 3:2 landscape composition that fills the ENTIRE canvas edge to edge: large central subject, supporting elements spread across the whole width,'
             .' detailed background in every corner, in the brand colours; no blank, white, plain or empty areas, no half-empty side, no borders, frames, split panels or collage.'
             .' Grand, epic and premium, like a top publisher\'s official key art; cinematic lighting, richly detailed, sharp.'
+            .' '.$this->people($site)
             .' '.$this->lettering($site)
-            .' Apart from those words: no other text, letters, numbers, logos, watermarks, user interface, buttons, screenshots, real people or real brands.';
+            .' Apart from those words: no other text, letters, numbers, logos, watermarks, user interface, buttons, screenshots, celebrities or real brands.';
+    }
+
+    /**
+     * People in the pictures look like the site's target country and are never cartoon figures (user 2026-11-02).
+     */
+    public function people(Site $site): string
+    {
+        $code = strtoupper((string) $site->target_country);
+        $country = $code !== '' && class_exists(\Locale::class) ? \Locale::getDisplayRegion('-'.$code, 'en') : '';
+        $country = $country !== '' && $country !== $code ? $country : (self::COUNTRIES[$code] ?? ($code !== '' ? "the country with code {$code}" : ''));
+        $from = $country !== '' ? " from {$country}, with the local look, skin tones and style of dress of people there" : '';
+
+        return "When a person is shown, it is a realistic, photographic adult (25+){$from}, natural, attractive and smiling;"
+            .' never cartoon, anime, mascot, chibi or illustrated characters, and never a recognisable real person.';
     }
 
     /**
