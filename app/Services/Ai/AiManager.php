@@ -115,7 +115,7 @@ class AiManager
                 return $binary;
             } catch (Throwable $e) {
                 $why = $e instanceof RequestException
-                    ? 'HTTP '.$e->response->status().($e->response->status() === 404 ? '（这个接口没有 /images/generations 生成图片接口，换一个支持生成图片的接口）' : '').' '.trim((string) ($e->response->json('error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200)))
+                    ? 'HTTP '.$e->response->status().($e->response->status() === 404 ? '（接口地址或模型名不存在：检查图片模型名是否是这个接口开放的）' : '').' '.trim((string) ($e->response->json('error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200)))
                     : trim($e->getMessage());
                 $this->log($provider, $site, 'image', 0, 0, $why);
                 $this->lastImageError = $provider->name.'（'.$provider->image_model.'）：'.mb_substr($why, 0, 300);
