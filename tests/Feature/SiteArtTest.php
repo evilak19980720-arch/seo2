@@ -75,6 +75,8 @@ class SiteArtTest extends TestCase
         foreach ($this->prompts as $prompt) {
             $this->assertStringStartsWith($style, $prompt, 'every picture shares the art direction');
             $this->assertStringContainsString('no text', $prompt);
+            $this->assertStringContainsString('fills the ENTIRE canvas', $prompt, 'no half-empty pictures');
+            $this->assertStringNotContainsString('empty space on one side', $prompt);
         }
         $this->assertTrue(Media::exists($site->ai_images[$slots[0]]['path']));
         $home = file_get_contents(StaticSiteBuilder::dirFor($site).'/index.html');

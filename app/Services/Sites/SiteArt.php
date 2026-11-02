@@ -151,7 +151,8 @@ class SiteArt
                 ."\nArt direction: ".$this->style($site, $ctx)
                 ."\nFor each slot below write one brief (50-90 words) for a wide, impressive, high-end banner picture that clearly shows what that column is about"
                 .' (e.g. a game catalogue column shows a dazzling wall of game worlds; promotions show gifts, coins and celebration; help shows a friendly guide character; news shows a lively stage of announcements).'
-                .' Describe concrete subjects, composition (focal subject on one side, calm space on the other for a headline), lighting and colours from the art direction.'
+                .' Describe concrete subjects, a full-bleed composition that fills the whole canvas edge to edge (the main subject large and central, supporting elements and a richly detailed background reaching every corner, never an empty or plain half), lighting and colours from the art direction.'
+                .' The picture must feel like the grand key visual of this brand\'s official website: same world, same colour palette, same mood on every slot.'
                 .' Never ask for text, letters, numbers, logos, user interface, real people or real brands.'
                 ."\nSlots: ".json_encode($pages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
                 ."\nAnswer: {\"briefs\": {\"<slot>\": \"<brief>\"}}"],
@@ -175,8 +176,13 @@ class SiteArt
                 ? "Wide first-screen key visual for the home page of {$site->product_name}'s official site: the brand's world at its most striking, one clear focal subject"
                 : "Wide cover picture for the \"{$about}\" page: a scene from the same world that shows this page's topic");
 
+        $role = $type === 'home' ? 'the first-screen hero of the home page' : 'the wide banner at the top of the "'.($page->title ?? Str::headline($type)).'" column';
+
         return $this->style($site, $ctx)
-            .' '.rtrim($what, '. ').'. Wide banner composition with calm empty space on one side for a headline; high-end, cinematic, richly detailed, sharp.'
+            .' '.rtrim($what, '. ').'. This picture is '.$role.' of the official website.'
+            .' Full-bleed 3:2 landscape composition that fills the ENTIRE canvas edge to edge: large central subject, supporting elements spread across the whole width,'
+            .' detailed background in every corner, in the brand colours; no blank, white, plain or empty areas, no half-empty side, no borders, frames, split panels or collage.'
+            .' Grand, epic and premium, like a top publisher\'s official key art; cinematic lighting, richly detailed, sharp.'
             .' Absolutely no text, letters, numbers, logos, watermarks, user interface, buttons, screenshots, real people or real brands (no text anywhere).';
     }
 }
