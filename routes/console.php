@@ -4,6 +4,7 @@ use App\Enums\ArticleStatus;
 use App\Enums\SiteStatus;
 use App\Jobs\GenerateArticleJob;
 use App\Models\AiProvider;
+use App\Models\AiUsageLog;
 use App\Models\Alert;
 use App\Models\AnalyticsCache;
 use App\Models\ArticleTask;
@@ -152,3 +153,15 @@ Schedule::command('domains:activate')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('stats:crawlers')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('alerts:check')->dailyAt('08:00');
 Schedule::command('model:prune', ['--model' => [ArticleTask::class]])->dailyAt('04:00');
+
+Artisan::command('ai:errors {purpose? : 例如 image、article_generate} {--n=10}', function (?string $purpose = null) {
+    $rows = AiUsageLog::where('success', false)->when($purpose, fn ($q) => $q->where('purpose', $purpose))
+        ->latest('id')->limit((int) $this->option('n'))->get();
+    if ($rows->isEmpty()) {
+        $this->info('没有失败记录');
+
+        return;
+    }
+    $names = AiProvider::pluck('name', 'id');
+    $this->table(['时间', '接口', '用途', '错误'], $rows->map(fn ($r) => [$r->created_at, $names[$r->ai_provider_id] ?? $r->ai_provider_id, $r->purpose, mb_substr((string) $r->error, 0, 300)])->all());
+})->purpose('Show the latest failed AI calls with their error');

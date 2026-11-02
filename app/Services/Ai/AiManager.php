@@ -89,8 +89,12 @@ class AiManager
      * Generate one image (OpenAI-compatible /images/generations), as binary,
      * or null when no provider has an image model or every one fails.
      */
+    /** Why the last image() call returned null, for the task log. */
+    public ?string $lastImageError = null;
+
     public function image(string $prompt, ?Site $site = null, string $size = '1536x1024'): ?string
     {
+        $this->lastImageError = '没有配置图片接口：在「AI 用途分配 → 图片生成」选接口并填图片模型';
         foreach ($this->candidates(AiPurpose::Image) as $provider) {
             try {
                 $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $provider->options['image_size'] ?? $size];
@@ -110,6 +114,7 @@ class AiManager
                 return $binary;
             } catch (Throwable $e) {
                 $this->log($provider, $site, 'image', 0, 0, $e->getMessage());
+                $this->lastImageError = $provider->name.'（'.$provider->image_model.'）：'.mb_substr(trim($e->getMessage()), 0, 300);
             }
         }
 

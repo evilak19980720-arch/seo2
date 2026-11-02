@@ -73,7 +73,7 @@ class SiteArt
             [$block, $type] = explode(':', $slot, 2);
             $binary = $this->ai->image($this->prompt($site, $ctx, $block, $type), $site);
             if ($binary === null) {
-                $progress && $progress('AI 配图失败（'.($ctx->pages->get($type)->title ?? $type).'），这里和剩下的位置用参考站图片');
+                $progress && $progress('AI 配图失败（'.($ctx->pages->get($type)->title ?? $type).'），这里和剩下的位置用参考站图片。原因：'.($this->ai->lastImageError ?? '未知'));
                 break;
             }
             $info = @getimagesizefromstring($binary);
