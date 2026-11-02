@@ -6,6 +6,10 @@ main{display:block}
 .section__head{max-width:720px;margin:0 auto calc(2.5rem*var(--space));text-align:center}
 .section__head h2::after,.section__head h1::after{content:"";display:block;width:56px;height:4px;border-radius:4px;margin:.9rem auto 0;background:linear-gradient(90deg,var(--c-primary),var(--c-accent))}
 .section__head p{color:var(--c-muted);font-size:1.08rem;margin:.75rem 0 0}
+/* A head laid out as a row (skins, frames) wraps instead of squeezing its title into a letter-wide column. */
+.section__head{flex-wrap:wrap}
+.section__head>:is(h1,h2){flex-shrink:0;max-width:100%;overflow-wrap:normal;word-break:normal}
+.section__head>p{flex:1 1 100%;min-width:0}
 .section__eyebrow{display:block;font-size:.8rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--c-primary);margin-bottom:.5rem}
 .card{background:var(--c-bg);border-radius:var(--r-box);box-shadow:var(--shadow);padding:calc(1.6rem*var(--space));border:1px solid var(--line)}
 .muted{color:var(--c-muted)}
@@ -716,8 +720,8 @@ body:has(.mobile-bar--pill){padding-bottom:calc(84px + env(safe-area-inset-botto
 .st-skin-lobby{--space:.8}
 .st-skin-lobby .nav{border-bottom:3px solid var(--c-primary)}
 .st-skin-lobby .section__head{display:flex;align-items:center;gap:.75rem;text-align:left;max-width:none;margin-left:0}
-.st-skin-lobby .section__head h2{font-size:clamp(1.15rem,2.6vw,1.6rem);margin:0;padding:.35rem .9rem;border-radius:var(--r-btn);background:var(--c-primary)!important;color:var(--c-on-primary)}
-.st-skin-lobby .section__head h2::after{display:none}
+.st-skin-lobby .section__head :is(h1,h2){font-size:clamp(1.15rem,2.6vw,1.6rem);margin:0;padding:.35rem .9rem;border-radius:var(--r-btn);background:var(--c-primary)!important;color:var(--c-on-primary)}
+.st-skin-lobby .section__head :is(h1,h2)::after{display:none}
 .st-skin-lobby .section__head p{display:none}
 .st-skin-lobby .section__head::after{content:"";flex:1;height:2px;background:linear-gradient(90deg,var(--c-primary),transparent)}
 .st-skin-lobby .section:not(.hero,.cta--banner,.download--banner,.stats-block--strip,[data-stage]){background:var(--c-surface)!important;margin:.6rem 0}

@@ -1192,7 +1192,8 @@ class SiteGenerator
         $lang = $site->language();
         $facts ??= $this->facts($site);
         // Unverifiable promises (money, speed, superlatives) are dropped sentence by sentence.
-        $str = fn ($v, $len = 300) => is_string($v) ? (Str::limit(SeoRules::stripClaims(trim(strip_tags($v)), $facts), $len, '') ?: null) : null;
+        // Longer copy is cut at a sentence or word end, never mid-word ("encontrar o jog").
+        $str = fn ($v, $len = 300) => is_string($v) ? ((($t = SeoRules::stripClaims(trim(strip_tags($v)), $facts)) !== '' ? ($len >= 120 ? SeoHead::limit($t, $len) : Str::limit($t, $len, '')) : '') ?: null) : null;
         $label = fn ($v) => ($l = $str($v, 40)) !== null && ! SeoRules::accountLabel($l) ? $l : null;
         $out = [];
 
