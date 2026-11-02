@@ -80,6 +80,13 @@ return [
         'models' => ['openai/gpt-4.1', 'anthropic/claude-sonnet-5-5', 'google/gemini-2.5-pro', 'deepseek/deepseek-chat'],
         'embedding' => null, 'vision' => true,
     ],
+    'bai' => [
+        'label' => 'B.AI（聚合）', 'group' => '国际', 'driver' => 'openai',
+        'base_url' => 'https://api.b.ai/v1',
+        'models' => ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-5.5', 'gpt-5-mini', 'claude-opus-5.5', 'gemini-4-argon', 'deepseek-v4.1-flash', 'grok-4.6', 'kimi-k3.1-pro', 'glm-5.3-flashx'],
+        'embedding' => null, 'vision' => true,
+        'hint' => 'API Key 在 b.ai 控制台创建；模型 ID 以 GET /v1/models 返回为准（只有 gpt-6.1-terra 是文档里写明的），可直接手填其他模型',
+    ],
 
     // ---- China ----
     'deepseek' => [
