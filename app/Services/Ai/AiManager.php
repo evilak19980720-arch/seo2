@@ -114,15 +114,32 @@ class AiManager
 
                 return $binary;
             } catch (Throwable $e) {
-                $why = $e instanceof RequestException
-                    ? 'HTTP '.$e->response->status().($e->response->status() === 404 ? '（接口地址或模型名不存在：检查图片模型名是否是这个接口开放的）' : '').' '.trim((string) ($e->response->json('error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200)))
-                    : trim($e->getMessage());
+                $why = self::reason($e, '（接口地址或模型名不存在：检查图片模型名是否是这个接口开放的）');
                 $this->log($provider, $site, 'image', 0, 0, $why);
                 $this->lastImageError = $provider->name.'（'.$provider->image_model.'）：'.mb_substr($why, 0, 300);
             }
         }
 
         return null;
+    }
+
+    /** A short reason for a failed call: status and the provider's own message, not the HTTP headers. */
+    public static function reason(Throwable $e, string $notFound = ''): string
+    {
+        if (! $e instanceof RequestException) {
+            return trim($e->getMessage());
+        }
+        $status = $e->response->status();
+        $hint = match (true) {
+            $status === 404 => $notFound,
+            $status === 401 || $status === 403 => '（Key 无效或没有权限）',
+            $status === 429 => '（请求太频繁或额度不足）',
+            $status >= 500 => '（服务商那边暂时出错，稍后重试；一直失败就换备用接口）',
+            default => '',
+        };
+        $message = $e->response->json('error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200);
+
+        return trim('HTTP '.$status.$hint.' '.(is_string($message) ? $message : json_encode($message, JSON_UNESCAPED_UNICODE)));
     }
 
     /** Image calls go to the provider's own image address when it has one (some relays split text and images). */
@@ -207,7 +224,7 @@ class AiManager
             $res = $this->send($provider, [['role' => 'user', 'content' => 'Reply with OK']], [], false);
             $result = 'OK: '.mb_substr($res->text, 0, 50);
         } catch (Throwable $e) {
-            $result = 'FAIL: '.trim($e->getMessage());
+            $result = 'FAIL: '.self::reason($e, '（接口地址或模型名不存在：检查 Base URL 和模型名）');
         }
         if ($provider->exists) {
             $provider->update(['last_tested_at' => now(), 'last_test_result' => mb_substr($result, 0, 255)]);
