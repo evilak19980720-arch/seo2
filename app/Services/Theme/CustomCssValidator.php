@@ -115,6 +115,12 @@ class CustomCssValidator
                 $text = Color::contrast($text, $bg) >= 4.5 ? $text : Color::readableOn($bg);
             }
             $decls['color'] = $text;
+            // "background:linear-gradient(…)" resets background-color to transparent, and a theme skin that sets its
+            // own background-image (dots, grids) on the same element then leaves a see-through, often white, page
+            // under light text. The colour the gradient stands for stays underneath as a solid background-color.
+            if (! isset($decls['background-color']) && isset($decls['background']) && preg_match('/gradient\(|url\(/i', $decls['background'])) {
+                $decls['background-color'] = $bg;
+            }
             $decls += [
                 '--c-text' => $text, '--c-link' => $text, '--c-muted' => Color::ensureContrast(Color::mix($text, $bg, 0.22), $bg, 4.5),
                 '--c-bg' => $bg, '--c-surface' => Color::mix($bg, $text, 0.08), '--line' => Color::mix($bg, $text, 0.16),

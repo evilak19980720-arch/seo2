@@ -1,5 +1,5 @@
 *,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;background-color:var(--c-bg)}
 body{margin:0;background:var(--c-bg);color:var(--c-text);font-family:var(--f-body);font-size:1rem;line-height:1.7;-webkit-font-smoothing:antialiased;--r-box:min(var(--radius),20px);--r-btn:min(var(--radius),999px);--line:color-mix(in srgb,var(--c-text) 10%,transparent)}
 h1,h2,h3,h4{overflow-wrap:anywhere;font-family:var(--f-heading);line-height:1.15;margin:0 0 calc(.6rem*var(--space));letter-spacing:-.01em;font-weight:800}
 h1{font-size:clamp(1.75rem,5.5vw,3.6rem)}

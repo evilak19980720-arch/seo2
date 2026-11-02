@@ -145,6 +145,18 @@ class ThemeAndContentTest extends TestCase
         $this->assertStringContainsString('.x{background:linear-gradient(transparent,#000)}', $css, 'see-through gradients stay unknown');
     }
 
+    public function test_ai_gradient_background_keeps_a_solid_colour_under_it(): void
+    {
+        // ai-token.click: "body{background:linear-gradient(…)}" cleared background-color, a dots skin then replaced the
+        // image and the white text sat on a white page.
+        $colors = ['primary' => '#ff6600', 'on_primary' => '#111111', 'background' => '#071019', 'surface' => '#0f1b24', 'text' => '#ffffff', 'muted' => '#9fb3bf', 'link' => '#ff6600'];
+        $css = CustomCssValidator::themeSafe('body{background:linear-gradient(180deg,#071019,#05131a 120px);color:#fff}', $colors);
+
+        $this->assertMatchesRegularExpression('/background-color:#0[0-9a-f]{5}/', $css);
+        $this->assertStringContainsString('background:linear-gradient(180deg,#071019,#05131a 120px)', $css);
+        $this->assertStringContainsString('background-color:var(--c-bg)', (string) file_get_contents(resource_path('theme/critical.css')));
+    }
+
     public function test_bottom_bar_icons_follow_the_page_and_differ_between_sites(): void
     {
         $this->assertSame('promo', BarIcons::topic('promotions'));
