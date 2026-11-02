@@ -76,8 +76,13 @@ class AiRouting extends Page
                 $set("routes.{$purpose->value}.{$which}_model", $own ? $first : ($p?->model ?: $first));
             };
 
-            return Section::make($purpose->getLabel())
+            return Section::make($purpose->getLabel())->key('purpose-'.$purpose->value)
                 ->description($purpose->description().'　本月花费 $'.number_format($spend[$purpose->value] ?? 0, 2))
+                ->headerActions($purpose === AiPurpose::Image ? [
+                    Action::make('testImage')->label('测试图片生成')->icon(Heroicon::OutlinedPhoto)
+                        ->requiresConfirmation()->modalDescription('用填好的主接口和备用接口各画一张小图（会按图片价格计费一次），不用先保存')
+                        ->action(fn (Get $get) => $this->testImages((array) $get('routes.image'))),
+                ] : [])
                 ->columns(2)
                 ->schema([
                     Select::make("routes.{$purpose->value}.primary")->label('主接口')->options($options)->placeholder('未分配（用默认接口）')->live()
@@ -115,6 +120,26 @@ class AiRouting extends Page
         }
         Settings::set('ai_routes', $routes);
         Notification::make()->success()->title('已保存')->send();
+    }
+
+    protected function testImages(array $row): void
+    {
+        $lines = [];
+        foreach (['primary' => '主接口', 'fallback' => '备用接口'] as $which => $label) {
+            $provider = filled($row[$which] ?? null) ? AiProvider::find((int) $row[$which]) : null;
+            $model = trim((string) ($row["{$which}_model"] ?? ''));
+            if (! $provider) {
+                continue;
+            }
+            $lines[] = $label.' '.$provider->name.'：'.($model === '' ? 'FAIL: 没填图片模型' : app(AiManager::class)->testImage($provider, $model));
+        }
+        if ($lines === []) {
+            Notification::make()->warning()->title('先选图片生成的主接口')->send();
+
+            return;
+        }
+        $ok = collect($lines)->every(fn ($l) => str_contains($l, 'OK: '));
+        Notification::make()->{$ok ? 'success' : 'danger'}()->title($ok ? '图片生成正常' : '图片生成测试失败')->body(implode("\n", $lines))->persistent(! $ok)->send();
     }
 
     /** @return array<string, float> this month's AI cost per purpose */

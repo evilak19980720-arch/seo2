@@ -9,6 +9,7 @@ use App\Models\AiProvider;
 use App\Models\User;
 use App\Services\Ai\AiManager;
 use App\Support\Settings;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -188,7 +189,16 @@ class AiRoutingTest extends TestCase
         $this->assertSame($png, app(AiManager::class)->image('a cat'));
 
         $this->openai->update(['model' => 'openai/gpt-image-2']);
-        $this->assertStringContainsString('是图片模型', app(AiManager::class)->test($this->openai));
+        $result = app(AiManager::class)->test($this->openai);
+        $this->assertStringStartsWith('OK: openai/gpt-image-2 可以生成图片', $result, 'an image model is tested by drawing');
+        $this->assertStringContainsString('对话模型', $result);
+
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+        Livewire::test(AiRouting::class)
+            ->set('data.routes.image.primary', (string) $this->openai->id)
+            ->set('data.routes.image.primary_model', 'openai/gpt-image-2')
+            ->callAction(TestAction::make('testImage')->schemaComponent('purpose-image', schema: 'form'))
+            ->assertNotified('图片生成正常');
     }
 
     public function test_upgrade_assigns_the_current_providers(): void

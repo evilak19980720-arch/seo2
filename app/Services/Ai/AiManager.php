@@ -98,23 +98,7 @@ class AiManager
         $this->lastImageError = '没有配置图片接口：在「AI 用途分配 → 图片生成」选接口并填图片模型';
         foreach ($this->candidates(AiPurpose::Image) as $provider) {
             try {
-                $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $provider->options['image_size'] ?? $size];
-                // OpenAI-style /images/generations; some services (OpenRouter) take the same request at /images.
-                $endpoint = $provider->options['image_endpoint'] ?? '/images/generations';
-                $res = $this->http($provider)->timeout(240)->post($endpoint, $payload);
-                if (in_array($res->status(), [404, 405], true) && $endpoint === '/images/generations' && ! str_contains((string) $res->json('error.code'), 'model')) {
-                    $res = $this->http($provider)->timeout(240)->post($endpoint = '/images', $payload);
-                }
-                // Providers differ in the sizes they accept: fall back to their default.
-                if ($res->status() === 400) {
-                    unset($payload['size']);
-                    $res = $this->http($provider)->timeout(240)->post($endpoint, $payload);
-                }
-                $data = $res->throw()->json('data.0') ?? [];
-                $binary = isset($data['b64_json']) ? base64_decode((string) $data['b64_json'], true) : (isset($data['url']) ? Http::timeout(60)->get($data['url'])->throw()->body() : null);
-                if (! is_string($binary) || $binary === '' || ! @getimagesizefromstring($binary)) {
-                    throw new AiException('The image API returned no picture.');
-                }
+                $binary = $this->draw($provider, $prompt, $size);
                 $this->log($provider, $site, 'image', 0, 0);
 
                 return $binary;
@@ -126,6 +110,48 @@ class AiManager
         }
 
         return null;
+    }
+
+    /** One picture from this provider's image model, as binary; throws when it fails. */
+    protected function draw(AiProvider $provider, string $prompt, string $size = '1536x1024'): string
+    {
+        $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $provider->options['image_size'] ?? $size];
+        // OpenAI-style /images/generations; some services (OpenRouter) take the same request at /images.
+        $endpoint = $provider->options['image_endpoint'] ?? '/images/generations';
+        $res = $this->http($provider)->timeout(240)->post($endpoint, $payload);
+        if (in_array($res->status(), [404, 405], true) && $endpoint === '/images/generations' && ! str_contains((string) $res->json('error.code'), 'model')) {
+            $res = $this->http($provider)->timeout(240)->post($endpoint = '/images', $payload);
+        }
+        // Providers differ in the sizes they accept: fall back to their default.
+        if ($res->status() === 400) {
+            unset($payload['size']);
+            $res = $this->http($provider)->timeout(240)->post($endpoint, $payload);
+        }
+        $data = $res->throw()->json('data.0') ?? [];
+        $binary = isset($data['b64_json']) ? base64_decode((string) $data['b64_json'], true) : (isset($data['url']) ? Http::timeout(60)->get($data['url'])->throw()->body() : null);
+        if (! is_string($binary) || $binary === '' || ! @getimagesizefromstring($binary)) {
+            throw new AiException('The image API returned no picture.');
+        }
+
+        return $binary;
+    }
+
+    /**
+     * Draw one small test picture with the given image model (a real, billed call).
+     *
+     * @return string "OK: …" or "FAIL: …"
+     */
+    public function testImage(AiProvider $provider, string $model): string
+    {
+        $provider = clone $provider;
+        $provider->image_model = $model;
+        try {
+            $info = @getimagesizefromstring($this->draw($provider, 'A small red apple on a white table, simple flat illustration, no text.', '1024x1024'));
+
+            return 'OK: '.$model.' 可以生成图片（'.($info[0] ?? '?').'×'.($info[1] ?? '?').'）';
+        } catch (Throwable $e) {
+            return 'FAIL: '.$model.'：'.self::reason($e, '（接口地址或模型名不存在：检查图片模型名是否是这个接口开放的）');
+        }
     }
 
     /** A short reason for a failed call: status and the provider's own message, not the HTTP headers. */
@@ -220,7 +246,8 @@ class AiManager
     public function test(AiProvider $provider): string
     {
         if (preg_match(self::IMAGE_MODEL, (string) $provider->model)) {
-            $result = 'FAIL: 「模型」填的 '.$provider->model.' 是图片模型，这里要填对话模型（如 gpt-5-mini）。图片模型请在「AI 用途分配 → 图片生成」里填';
+            // An image model: test it by drawing, and remind that this field is for the chat model.
+            $result = $this->testImage($provider, (string) $provider->model).'。注意：「模型」应填对话模型，图片模型填在「AI 用途分配 → 图片生成」';
             if ($provider->exists) {
                 $provider->update(['last_tested_at' => now(), 'last_test_result' => mb_substr($result, 0, 255)]);
             }
