@@ -81,7 +81,7 @@ class AiRouting extends Page
                 ->headerActions($purpose === AiPurpose::Image ? [
                     Action::make('testImage')->label('测试图片生成')->icon(Heroicon::OutlinedPhoto)
                         ->requiresConfirmation()->modalDescription('用填好的主接口和备用接口各画一张小图（会按图片价格计费一次），不用先保存')
-                        ->action(fn (Get $get) => $this->testImages((array) $get('routes.image'))),
+                        ->action(fn () => $this->testImages((array) ($this->data['routes']['image'] ?? []))),
                 ] : [])
                 ->columns(2)
                 ->schema([
@@ -131,7 +131,12 @@ class AiRouting extends Page
             if (! $provider) {
                 continue;
             }
-            $lines[] = $label.' '.$provider->name.'：'.($model === '' ? 'FAIL: 没填图片模型' : app(AiManager::class)->testImage($provider, $model));
+            try {
+                $result = $model === '' ? 'FAIL: 没填图片模型' : app(AiManager::class)->testImage($provider, $model);
+            } catch (\Throwable $e) {
+                $result = 'FAIL: '.AiManager::reason($e);
+            }
+            $lines[] = $label.' '.$provider->name.'：'.$result;
         }
         if ($lines === []) {
             Notification::make()->warning()->title('先选图片生成的主接口')->send();

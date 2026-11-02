@@ -113,19 +113,20 @@ class AiManager
     }
 
     /** One picture from this provider's image model, as binary; throws when it fails. */
-    protected function draw(AiProvider $provider, string $prompt, string $size = '1536x1024'): string
+    protected function draw(AiProvider $provider, string $prompt, string $size = '1536x1024', int $timeout = 240, bool $retry = true): string
     {
+        $client = fn () => $retry ? $this->http($provider)->timeout($timeout) : $this->http($provider)->timeout($timeout)->retry(0);
         $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $provider->options['image_size'] ?? $size];
         // OpenAI-style /images/generations; some services (OpenRouter) take the same request at /images.
         $endpoint = $provider->options['image_endpoint'] ?? '/images/generations';
-        $res = $this->http($provider)->timeout(240)->post($endpoint, $payload);
+        $res = $client()->post($endpoint, $payload);
         if (in_array($res->status(), [404, 405], true) && $endpoint === '/images/generations' && ! str_contains((string) $res->json('error.code'), 'model')) {
-            $res = $this->http($provider)->timeout(240)->post($endpoint = '/images', $payload);
+            $res = $client()->post($endpoint = '/images', $payload);
         }
         // Providers differ in the sizes they accept: fall back to their default.
         if ($res->status() === 400) {
             unset($payload['size']);
-            $res = $this->http($provider)->timeout(240)->post($endpoint, $payload);
+            $res = $client()->post($endpoint, $payload);
         }
         $data = $res->throw()->json('data.0') ?? [];
         $binary = isset($data['b64_json']) ? base64_decode((string) $data['b64_json'], true) : (isset($data['url']) ? Http::timeout(60)->get($data['url'])->throw()->body() : null);
@@ -146,7 +147,9 @@ class AiManager
         $provider = clone $provider;
         $provider->image_model = $model;
         try {
-            $info = @getimagesizefromstring($this->draw($provider, 'A small red apple on a white table, simple flat illustration, no text.', '1024x1024'));
+            // A test runs inside the admin request: one try, short enough for the web server's time limit.
+            @set_time_limit(150);
+            $info = @getimagesizefromstring($this->draw($provider, 'A small red apple on a white table, simple flat illustration, no text.', '1024x1024', 55, false));
 
             return 'OK: '.$model.' 可以生成图片（'.($info[0] ?? '?').'×'.($info[1] ?? '?').'）';
         } catch (Throwable $e) {
@@ -168,7 +171,7 @@ class AiManager
             $status >= 500 => '（服务商那边暂时出错，稍后重试；一直失败就换备用接口）',
             default => '',
         };
-        $message = $e->response->json('error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200);
+        $message = $e->response->json('error.message') ?? $e->response->json('0.error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200);
 
         return trim('HTTP '.$status.$hint.' '.(is_string($message) ? $message : json_encode($message, JSON_UNESCAPED_UNICODE)));
     }
