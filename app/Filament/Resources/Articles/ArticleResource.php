@@ -14,6 +14,7 @@ use App\Models\Article;
 use App\Models\Site;
 use App\Services\Content\PublishScheduler;
 use App\Services\Render\HtmlSanitizer;
+use App\Services\Sites\UrlScheme;
 use App\Support\Media;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -67,7 +68,7 @@ class ArticleResource extends Resource
                     TextInput::make('title')->label('标题')->required()->maxLength(200)
                         ->live(onBlur: true)->afterStateUpdated(fn ($state, $set, ?Article $record) => $record ? null : $set('slug', Str::slug($state))),
                     TextInput::make('slug')->label('slug')->required()->maxLength(120)->rule('regex:/^[a-z0-9-]+$/')
-                        ->helperText(fn (Get $get) => 'URL：/blog/'.$get('slug').'/'),
+                        ->helperText(fn (Get $get) => 'URL：/'.UrlScheme::articlePath(Site::find($get('site_id')), (string) $get('slug')).'/'),
                     RichEditor::make('body')->label('正文')->required()
                         ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3'], ['bulletList', 'orderedList', 'blockquote'], ['table'], ['undo', 'redo']])
                         ->dehydrateStateUsing(fn ($state) => is_string($state) ? HtmlSanitizer::clean($state) : $state),

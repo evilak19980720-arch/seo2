@@ -18,6 +18,7 @@ use App\Services\Sites\GameLibrary;
 use App\Services\Sites\SiteDataGenerator;
 use App\Services\Sites\SiteGenerator;
 use App\Services\Sites\SiteStructure;
+use App\Services\Sites\UrlScheme;
 use App\Services\Theme\DesignConfigValidator;
 use App\Support\Media;
 use Database\Seeders\GameLibrarySeeder;
@@ -735,5 +736,77 @@ class GameSiteTest extends TestCase
         $this->assertSame('Slot da PG Soft com tema de sorte e rodadas grátis.', $game->summary, 'a library game kept from before gets its summary');
         $this->assertNotEmpty($game->sections);
         Http::assertSent(fn ($r) => str_contains((string) $r->body(), 'Write the detail pages') && str_contains((string) $r->body(), 'background') && ! str_contains((string) $r->body(), 'library\\/x.jpg'));
+    }
+
+    public function test_each_site_draws_its_own_url_words_and_every_link_still_resolves(): void
+    {
+        config(['platform.randomize_urls' => true]);
+        $this->fakeAi();
+        $site = $this->gameSite();
+        $site->update(['structure' => SiteStructure::choose($site, $this->positioning())]);
+        $site = $site->fresh(['domain', 'brandProfile']);
+        app(SiteGenerator::class)->generatePages($site);
+        $site->refresh();
+        $this->addEntries($site);
+        foreach (range(1, 14) as $i) {
+            $site->articles()->create(['title' => "Guia {$i}: como jogar slots no celular", 'slug' => "guia-{$i}", 'type' => 'guide', 'status' => 'published', 'published_at' => now()->subDays($i), 'meta_description' => 'Dicas rápidas para começar.', 'body' => '<p>'.str_repeat('Texto do guia sobre slots. ', 80).'</p>']);
+        }
+
+        $scheme = $site->url_scheme;
+        $this->assertIsArray($scheme);
+        $this->assertContains($scheme['blog'], config('url_slugs.blog.pt'));
+        $this->assertContains($site->pages()->where('type', 'games')->value('slug'), config('url_slugs.pages.games.pt'));
+
+        // Detail pages and articles in sections of their own, a paging word of its own.
+        $site->update(['url_scheme' => array_replace($scheme, ['article' => 'artigo', 'paging' => 'pagina', 'detail' => ['game' => 'jogo', 'provider' => 'estudio']])]);
+        UrlScheme::settle($site);
+        $scheme = $site->fresh()->url_scheme;
+        (new StaticSiteBuilder)->buildAll($site->fresh(['domain', 'brandProfile']));
+        $dir = StaticSiteBuilder::dirFor($site);
+        $this->assertFileExists("{$dir}/jogo/fortune-tiger/index.html");
+        $this->assertFileExists("{$dir}/{$scheme['blog']}/pagina/2/index.html");
+        $article = $site->articles()->first();
+        $this->assertFileExists("{$dir}/{$article->path()}/index.html");
+        $this->assertStringStartsWith(($scheme['article'] ?: $scheme['blog']).'/', $article->path());
+        $this->assertFileExists("{$dir}/{$scheme['blog']}/index.html");
+        $this->assertStringContainsString("/{$article->path()}/", file_get_contents("{$dir}/sitemap.xml"));
+
+        // Every internal link of every page points at a page that was built.
+        $broken = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getFilename() !== 'index.html') {
+                continue;
+            }
+            preg_match_all('#href="(/[^"\#?]*)#', file_get_contents($file->getPathname()), $m);
+            foreach (array_unique($m[1]) as $href) {
+                if ($href === '/' || preg_match('#\.[a-z0-9]{2,12}$#i', $href) || preg_match('#^/(_theme|assets|media|x[0-9a-f]{6})/#', $href)) {
+                    continue;
+                }
+                if (! is_file($dir.rtrim($href, '/').'/index.html')) {
+                    $broken[$href] = substr($file->getPathname(), strlen($dir));
+                }
+            }
+        }
+        $this->assertSame([], $broken, 'internal links without a page');
+
+        // Across many sites the words spread out; page slugs favour the ones fewer sites use.
+        $games = [];
+        $blogs = [];
+        foreach (range(1, 24) as $n) {
+            $other = $this->gameSite(['domain' => "rede{$n}.test"]);
+            UrlScheme::ensure($other);
+            $slug = UrlScheme::pageSlug($other, 'games', 'jogos', null, []);
+            $other->pages()->create(['type' => 'games', 'slug' => $slug, 'title' => 'Jogos', 'content' => []]);
+            $games[] = $slug;
+            $blogs[] = $other->fresh()->url_scheme['blog'];
+        }
+        $this->assertGreaterThanOrEqual(10, count(array_unique($games)), 'least-used words first: the 12 game words are spread over 24 sites');
+        $this->assertGreaterThanOrEqual(5, count(array_unique($blogs)));
+
+        // A launched site without its own words keeps the classic addresses.
+        $live = $this->gameSite(['domain' => 'live.test', 'launched_at' => now()]);
+        UrlScheme::ensure($live);
+        $this->assertNull($live->fresh()->url_scheme);
+        $this->assertSame('blog/page/2', UrlScheme::blogPath($live->fresh(), 2));
     }
 }

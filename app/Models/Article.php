@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ArticleStatus;
 use App\Enums\ArticleType;
+use App\Services\Sites\UrlScheme;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -50,7 +51,10 @@ class Article extends Model
 
     public function path(): string
     {
-        return 'blog/'.$this->slug;
+        // The site's own article section (classic: blog/{slug}); remembered per site for this process.
+        $scheme = $this->relationLoaded('site') ? UrlScheme::of($this->site) : ($this->site_id ? UrlScheme::forSiteId($this->site_id) : UrlScheme::CLASSIC);
+
+        return ($scheme['article'] ?: $scheme['blog']).'/'.$this->slug;
     }
 
     public function scopeVisible($query)

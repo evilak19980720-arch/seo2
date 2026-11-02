@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\SiteStatus;
 use App\Jobs\ConnectDomainJob;
 use App\Services\Sites\SiteStructure;
+use App\Services\Sites\UrlScheme;
 use App\Services\Theme\ExtraPages;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,7 +20,7 @@ class Site extends Model
 
     protected $fillable = [
         'domain_id', 'site_type', 'product_name', 'name', 'logo_path', 'locale', 'target_country', 'title',
-        'description', 'reference_url', 'reference_images', 'reference_import_images', 'reference_rewrite_content', 'reference_games', 'has_accounts', 'has_payments', 'design_config', 'structure', 'design_version', 'custom_css', 'ai_images', 'status',
+        'description', 'reference_url', 'reference_images', 'reference_import_images', 'reference_rewrite_content', 'reference_games', 'has_accounts', 'has_payments', 'design_config', 'structure', 'url_scheme', 'design_version', 'custom_css', 'ai_images', 'status',
         'auto_publish_paused', 'pause_reason', 'indexed_pages', 'impressions_7d', 'clicks_7d',
         'ga4_property_id', 'ga4_measurement_id', 'launched_at', 'built_at',
     ];
@@ -35,6 +36,7 @@ class Site extends Model
             'has_accounts' => 'boolean',
             'has_payments' => 'boolean',
             'structure' => 'array',
+            'url_scheme' => 'array',
             'ai_images' => 'array',
             'status' => SiteStatus::class,
             'auto_publish_paused' => 'boolean',
@@ -47,6 +49,7 @@ class Site extends Model
     {
         // Choosing a domain for a site points its @ and www records at this server right away.
         static::saved(function (Site $site) {
+            UrlScheme::forget($site->id);
             if ($site->domain_id && ($site->wasRecentlyCreated || $site->wasChanged('domain_id')) && $site->domain) {
                 ConnectDomainJob::dispatch($site->domain)->afterCommit();
             }

@@ -620,13 +620,22 @@ class SiteGenerator
         $lang = $site->language();
         ThemeStrings::load($lang);
         $facts = $this->facts($site);
+        // The site's own URL words (article section, detail sections), drawn once for a new site.
+        UrlScheme::ensure($site);
+        $existingSlugs = $site->pages()->pluck('slug', 'type')->all();
+        $chosen = [];
+        foreach ($types as $type => $def) {
+            if ($type !== 'home') {
+                $chosen[$type] = UrlScheme::pageSlug($site, $type, $def['slug'][$lang] ?? $def['slug']['en'], $existingSlugs[$type] ?? null, array_values($chosen));
+            }
+        }
 
         // Labels in the site language: the admin's Chinese labels would be copied into page titles.
         // Ask for content of the blocks the design actually uses on each page (pool pages: of each section).
         $designBlocks = fn ($type, $p) => collect($site->design_config['pages'][$type] ?? [])->pluck('block')->unique()->values()->all() ?: $p['blocks'];
         $spec = collect($types)->map(fn ($p, $type) => array_filter([
             'label' => $this->defaultTitle($type, $p, $lang),
-            'default_slug' => $p['slug'][$lang] ?? $p['slug']['en'],
+            'default_slug' => $chosen[$type] ?? ($p['slug'][$lang] ?? $p['slug']['en']),
             'blocks' => isset($p['sections']) ? null : $designBlocks($type, $p),
             'sections' => isset($p['sections']) ? collect($p['sections'])->mapWithKeys(fn ($s) => [$s['key'] => ['block' => $s['block'], 'topic' => $s['topic'].(empty($s['source']) ? '' : ' [sources only]').$this->ownPageHint($p, $s)]])->all() : null,
             'min_words' => $this->minWords($site, $type) ?: null,
@@ -669,8 +678,10 @@ class SiteGenerator
             $data = is_array($ai[$type] ?? null) ? $ai[$type] : [];
             $existing = $site->pages()->where('type', $type)->first();
 
-            $defaultSlug = $def['slug'][$lang] ?? $def['slug']['en'];
-            $slug = $type === 'home' ? '' : $this->cleanSlug($data['slug'] ?? '', $defaultSlug);
+            $defaultSlug = $chosen[$type] ?? ($def['slug'][$lang] ?? $def['slug']['en']);
+            // A drawn word list decides the slug; without one (other languages) the AI's slug is used.
+            $pooled = UrlScheme::enabled() && is_array(config("url_slugs.pages.{$type}.{$lang}"));
+            $slug = $type === 'home' ? '' : ($pooled ? $defaultSlug : $this->cleanSlug($data['slug'] ?? '', $defaultSlug));
             if ($existing && $existing->slug !== '' && $site->launched_at) {
                 $slug = $existing->slug; // never move URLs of a live site
             }
@@ -716,6 +727,8 @@ class SiteGenerator
             ]);
         }
 
+        UrlScheme::settle($site);
+
         // Pages the site type or design no longer has (extra pages, a changed site type).
         // A page merged into another (config "moved") sends its old address there (301), else it is gone (410).
         $moved = (array) ($site->typeConfig()['moved'] ?? []);
@@ -723,7 +736,7 @@ class SiteGenerator
         $site->pages()->whereNotIn('type', array_keys($types))->get()->each(function (Page $page) use ($site, $moved, $slugs) {
             if ($site->launched_at) {
                 $to = $moved[$page->type] ?? null;
-                $target = $to === 'blog' ? 'blog' : ($to !== null ? $slugs[$to] ?? null : null);
+                $target = $to === 'blog' ? UrlScheme::blogPath($site) : ($to !== null ? $slugs[$to] ?? null : null);
                 GoneUrl::updateOrCreate(['host' => $site->domain->name, 'path' => trim($page->slug, '/')], ['to' => $target !== null ? '/'.trim($target, '/').'/' : null]);
             }
             $page->delete();
@@ -1071,7 +1084,7 @@ class SiteGenerator
             $sample[$plain] = $pages[$plain];
         }
 
-        return $sample + ['blog' => 'blog/'];
+        return $sample + ['blog' => UrlScheme::blogPath($site).'/'];
     }
 
     /** Whether a built page asks not to be indexed (its SEO score then says nothing). */

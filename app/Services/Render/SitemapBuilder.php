@@ -4,6 +4,7 @@ namespace App\Services\Render;
 
 use App\Enums\ArticleStatus;
 use App\Models\Site;
+use App\Services\Sites\UrlScheme;
 use App\Support\Settings;
 use Illuminate\Support\Carbon;
 
@@ -52,7 +53,7 @@ class SitemapBuilder
             $urls[] = [$site->url($renderer->ctx->entryPath($entry)), $entry->updated_at, $image ? [MediaPublisher::absolute($site, $image['src'])] : []];
         }
         if ($renderer->blogIsIndexable()) {
-            $urls[] = [$site->url('blog'), $latestArticle, []];
+            $urls[] = [$site->url(UrlScheme::blogPath($site)), $latestArticle, []];
         }
         foreach ($renderer->articles() as $article) {
             if ($article->status === ArticleStatus::Published) {

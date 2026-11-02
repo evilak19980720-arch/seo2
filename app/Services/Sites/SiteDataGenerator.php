@@ -265,7 +265,7 @@ class SiteDataGenerator
         $stale = $site->entries()->where('collection', $collection)->where('source', 'ai')->whereNotIn('id', $kept->pluck('id'))->get();
         foreach ($stale as $old) {
             if ($site->launched_at && ($owner = SiteStructure::owner($site->typeConfig(), $collection)) && ($page = $site->pages()->where('type', $owner)->first())) {
-                GoneUrl::firstOrCreate(['host' => $site->domain->name, 'path' => trim($page->slug.'/'.$old->slug, '/')]);
+                GoneUrl::firstOrCreate(['host' => $site->domain->name, 'path' => UrlScheme::entryPath($site, $collection, (string) $page->slug, $old->slug)]);
             }
             $old->delete();
         }

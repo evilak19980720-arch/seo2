@@ -9,6 +9,7 @@ use App\Models\Entry;
 use App\Models\Page;
 use App\Models\Site;
 use App\Services\Content\SeoRules;
+use App\Services\Sites\UrlScheme;
 use App\Services\Theme\Color;
 use App\Services\Theme\CustomCssValidator;
 use App\Services\Theme\Variants;
@@ -204,20 +205,20 @@ class SiteRenderer
     public function renderBlogIndex(int $n): string
     {
         $ctx = $this->ctx;
-        $path = $n === 1 ? 'blog' : "blog/page/{$n}";
+        $path = UrlScheme::blogPath($this->site, $n);
         $title = $ctx->t('blog_title').($n > 1 ? ' – '.$ctx->t('page', ['n' => $n]) : '');
         $ctx->beginPage($path);
         $head = SeoHead::for($ctx, $path, $title, $ctx->t('blog_description', ['brand' => $this->site->product_name]), ! $this->blogIsIndexable());
         $head->withBreadcrumbs(array_filter([
             ['name' => $ctx->t('home'), 'url' => $ctx->url()],
-            ['name' => $ctx->t('blog'), 'url' => $ctx->url('blog')],
+            ['name' => $ctx->t('blog'), 'url' => $ctx->url(UrlScheme::blogPath($this->site))],
             $n > 1 ? ['name' => $ctx->t('page', ['n' => $n]), 'url' => $ctx->url($path)] : null,
         ]));
 
         $articles = $this->listedArticles()->slice(($n - 1) * $this->perPage(), $this->perPage())->values();
         $total = $this->blogPageCount();
         $pagination = $total > 1 ? collect(range(1, $total))->map(fn ($i) => [
-            'n' => $i, 'current' => $i === $n, 'href' => $i === 1 ? '/blog/' : "/blog/page/{$i}/",
+            'n' => $i, 'current' => $i === $n, 'href' => '/'.UrlScheme::blogPath($this->site, $i).'/',
         ])->all() : [];
 
         $body = $this->renderBlocks('blog', ['article_list' => ['heading' => $ctx->t('blog_title')]], null, [
@@ -237,7 +238,7 @@ class SiteRenderer
         $head->preloadImage = $featured['src'] ?? null;
         $head->withBreadcrumbs([
             ['name' => $ctx->t('home'), 'url' => $ctx->url()],
-            ['name' => $ctx->t('blog'), 'url' => $ctx->url('blog')],
+            ['name' => $ctx->t('blog'), 'url' => $ctx->url(UrlScheme::blogPath($this->site))],
             ['name' => SeoHead::limit($article->title, 70), 'url' => $ctx->url($article->path())],
         ])->withArticle($article);
 

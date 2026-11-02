@@ -6,6 +6,7 @@ use App\Enums\ArticleStatus;
 use App\Models\Article;
 use App\Models\GoneUrl;
 use App\Models\Site;
+use App\Services\Sites\UrlScheme;
 use App\Support\Settings;
 use Illuminate\Support\Facades\File;
 
@@ -72,7 +73,7 @@ class StaticSiteBuilder
             $tick("entry:{$entry->collection}");
         }
         for ($n = 1; $n <= $renderer->blogPageCount(); $n++) {
-            $path = $n === 1 ? 'blog' : "blog/page/{$n}";
+            $path = UrlScheme::blogPath($site, $n);
             $this->write($tmp, $path, $renderer->renderBlogIndex($n));
             $written[] = $path;
             $tick('blog');
@@ -145,13 +146,13 @@ class StaticSiteBuilder
         // Listing pages and their pagination.
         $count = $renderer->blogPageCount();
         for ($n = 1; $n <= $count; $n++) {
-            $path = $n === 1 ? 'blog' : "blog/page/{$n}";
+            $path = UrlScheme::blogPath($site, $n);
             $this->write($dir, $path, $renderer->renderBlogIndex($n));
             $paths[] = $path;
         }
         // Remove pagination pages that no longer exist.
-        for ($n = $count + 1; is_dir("{$dir}/blog/page/{$n}"); $n++) {
-            File::deleteDirectory("{$dir}/blog/page/{$n}");
+        for ($n = $count + 1; is_dir($dir.'/'.UrlScheme::blogPath($site, $n)); $n++) {
+            File::deleteDirectory($dir.'/'.UrlScheme::blogPath($site, $n));
         }
 
         // Pages that list articles: article lists (home "latest", news) and the HTML sitemap.

@@ -1,0 +1,184 @@
+<?php
+
+namespace App\Services\Sites;
+
+use App\Models\Page;
+use App\Models\Site;
+
+/**
+ * Each site's own URL words (config/url_slugs.php), so thousands of sites do
+ * not share one path layout: page slugs, where detail pages live, the article
+ * section, its paging word and where single articles live. Stored on the site
+ * (sites.url_scheme) once and kept; a site without one keeps the classic paths
+ * (/blog/, /blog/page/2/, detail pages under their list page), so live
+ * addresses never move.
+ */
+class UrlScheme
+{
+    public const CLASSIC = ['blog' => 'blog', 'paging' => 'page', 'article' => null, 'detail' => []];
+
+    /** @var array<int, array> scheme per site id for this process (articles ask for their path often) */
+    protected static array $memo = [];
+
+    public static function enabled(): bool
+    {
+        return (bool) config('platform.randomize_urls', true);
+    }
+
+    public static function forget(?int $siteId = null): void
+    {
+        if ($siteId === null) {
+            self::$memo = [];
+        } else {
+            unset(self::$memo[$siteId]);
+        }
+    }
+
+    /** @return array{blog: string, paging: string, article: ?string, detail: array<string, ?string>} */
+    public static function of(?Site $site): array
+    {
+        if (! $site) {
+            return self::CLASSIC;
+        }
+
+        return self::$memo[$site->id ?? 0] ??= array_replace(self::CLASSIC, (array) $site->url_scheme);
+    }
+
+    public static function forSiteId(int $siteId): array
+    {
+        return self::$memo[$siteId] ?? self::of(Site::find($siteId));
+    }
+
+    /**
+     * Draws the site's words once (a site that has a scheme, or a launched site without one, keeps
+     * what it has). Picks are stable per site and favour words fewer sites use.
+     */
+    public static function ensure(Site $site): void
+    {
+        if (! self::enabled() || filled($site->url_scheme) || $site->launched_at) {
+            return;
+        }
+        $lang = $site->language();
+        $pools = config('url_slugs');
+        $scheme = [
+            'blog' => self::draw($site, 'blog', $pools['blog'][$lang] ?? ['blog']) ?? 'blog',
+            'paging' => self::draw($site, 'paging', $pools['paging'][$lang] ?? ['page']) ?? 'page',
+            'article' => self::draw($site, 'article', $pools['article'][$lang] ?? [null]),
+            'detail' => [],
+        ];
+        foreach ((array) ($pools['detail'] ?? []) as $collection => $byLang) {
+            $scheme['detail'][$collection] = self::draw($site, 'detail.'.$collection, $byLang[$lang] ?? [null]);
+        }
+        $site->forceFill(['url_scheme' => $scheme])->save();
+        self::forget($site->id);
+    }
+
+    /**
+     * After the pages have their slugs: section words must not be the first part of a page slug
+     * (or of each other), else the next free word, else the classic place.
+     */
+    public static function settle(Site $site): void
+    {
+        $scheme = $site->url_scheme;
+        if (! is_array($scheme) || $scheme === []) {
+            return;
+        }
+        $taken = $site->pages()->pluck('slug')->map(fn ($s) => explode('/', (string) $s)[0])->filter()->flip()->all();
+        $lang = $site->language();
+        $pools = config('url_slugs');
+        $free = function (?string $word, array $pool) use (&$taken): ?string {
+            foreach (array_merge([$word], $pool) as $candidate) {
+                if ($candidate === null) {
+                    return null;
+                }
+                if (! isset($taken[$candidate])) {
+                    $taken[$candidate] = true;
+
+                    return $candidate;
+                }
+            }
+
+            return null;
+        };
+        $scheme['blog'] = $free($scheme['blog'] ?? 'blog', array_merge($pools['blog'][$lang] ?? [], ['blog', 'news', 'posts'])) ?? 'articles-'.$site->id;
+        $scheme['article'] = isset($scheme['article']) ? $free($scheme['article'], []) : null;
+        foreach ((array) ($scheme['detail'] ?? []) as $collection => $word) {
+            $scheme['detail'][$collection] = $word !== null ? $free($word, []) : null;
+        }
+        if ($scheme !== $site->url_scheme) {
+            $site->forceFill(['url_scheme' => $scheme])->save();
+        }
+        self::forget($site->id);
+    }
+
+    /**
+     * The page's slug from its word list: kept when the site already uses one of them, else the
+     * word fewest other sites use for that page (the site's seed breaks ties), skipping $used.
+     *
+     * @param  array<int, string>  $used  slugs other pages of the site already have
+     */
+    public static function pageSlug(Site $site, string $type, string $default, ?string $current, array $used): string
+    {
+        $pool = config("url_slugs.pages.{$type}.".$site->language());
+        if (! self::enabled() || ! is_array($pool) || $pool === []) {
+            return $default;
+        }
+        $pool = array_values(array_diff($pool, $used));
+        if ($current !== null && in_array($current, $pool, true)) {
+            return $current;
+        }
+        if ($pool === []) {
+            return $default;
+        }
+        $counts = Page::where('type', $type)->whereIn('slug', $pool)->where('site_id', '!=', $site->id)
+            ->selectRaw('slug, count(*) as n')->groupBy('slug')->pluck('n', 'slug')->all();
+        usort($pool, fn ($a, $b) => [$counts[$a] ?? 0, self::rank($site, $type, $a)] <=> [$counts[$b] ?? 0, self::rank($site, $type, $b)]);
+
+        return $pool[0];
+    }
+
+    /** One word from a list, at random per site (lists repeat a value to weight it). */
+    protected static function draw(Site $site, string $key, array $pool): ?string
+    {
+        if ($pool === []) {
+            return null;
+        }
+
+        return $pool[hexdec(substr(md5(self::seed($site).'|'.$key), 0, 8)) % count($pool)];
+    }
+
+    protected static function rank(Site $site, string $type, string $word): string
+    {
+        return md5(self::seed($site).'|page|'.$type.'|'.$word);
+    }
+
+    protected static function seed(Site $site): string
+    {
+        return 'urls|'.($site->domain_id ?: $site->id);
+    }
+
+    // Paths --------------------------------------------------------------
+
+    /** "blog" or the site's article section. */
+    public static function blogPath(?Site $site, int $page = 1): string
+    {
+        $s = self::of($site);
+
+        return $page <= 1 ? $s['blog'] : "{$s['blog']}/{$s['paging']}/{$page}";
+    }
+
+    public static function articlePath(?Site $site, string $slug): string
+    {
+        $s = self::of($site);
+
+        return ($s['article'] ?: $s['blog']).'/'.$slug;
+    }
+
+    /** Detail page path: under its list page, or in the collection's own section. */
+    public static function entryPath(?Site $site, string $collection, string $listSlug, string $slug): string
+    {
+        $word = self::of($site)['detail'][$collection] ?? null;
+
+        return trim(($word ?: $listSlug).'/'.$slug, '/');
+    }
+}

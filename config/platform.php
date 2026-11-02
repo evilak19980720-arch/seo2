@@ -24,6 +24,9 @@ return [
 
     'randomize_markup' => (bool) env('RANDOMIZE_MARKUP', true),
 
+    // Each new site draws its own URL words (config/url_slugs.php); off keeps the classic paths.
+    'randomize_urls' => (bool) env('RANDOMIZE_URLS', true),
+
     'lighthouse' => [
         'bin' => env('LIGHTHOUSE_BIN', 'lighthouse'),
         'chrome_path' => env('CHROME_PATH'),

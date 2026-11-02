@@ -20,6 +20,7 @@
     <php>
         <env name="APP_ENV" value="testing"/>
         <env name="RANDOMIZE_MARKUP" value="false"/>
+        <env name="RANDOMIZE_URLS" value="false"/>
         <env name="PAGE_MIN_WORDS" value="0"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>

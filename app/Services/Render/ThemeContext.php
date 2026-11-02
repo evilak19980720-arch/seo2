@@ -10,9 +10,11 @@ use App\Services\Content\SeoRules;
 use App\Services\Sites\PictureRole;
 use App\Services\Sites\ReferenceLibrary;
 use App\Services\Sites\SiteStructure;
+use App\Services\Sites\UrlScheme;
 use App\Services\Theme\BarIcons;
 use App\Services\Theme\DefaultDesign;
 use App\Services\Theme\DesignConfigValidator;
+use App\Services\Theme\MenuIcons;
 use App\Services\Theme\Variants;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -259,7 +261,7 @@ class ThemeContext
     public function link(string $type): array
     {
         if ($type === 'blog') {
-            return ['label' => $this->t('blog'), 'href' => $this->href('blog')];
+            return ['label' => $this->t('blog'), 'href' => $this->href(UrlScheme::blogPath($this->site))];
         }
         $fallback = Lang::has("theme.page_titles.{$type}", $this->lang) ? $this->t("page_titles.{$type}") : null;
 
@@ -325,7 +327,7 @@ class ThemeContext
     public function mobileBar(): array
     {
         $cta = $this->ctaLinks(1)[0] ?? null;
-        $types = $this->pages->mapWithKeys(fn ($page, $type) => [$this->href($page->slug) => $type])->put($this->href('blog'), 'blog');
+        $types = $this->pages->mapWithKeys(fn ($page, $type) => [$this->href($page->slug) => $type])->put($this->href(UrlScheme::blogPath($this->site)), 'blog');
         $slots = max(3, min(5, (int) ($this->navigation()['mobile_bar_items'] ?? 5))) - 1;
         $items = collect($this->navLinks())->take($cta ? $slots - 1 : $slots)->map(function ($link) use ($types) {
             $type = $types[$link['href']] ?? null;
@@ -344,7 +346,7 @@ class ThemeContext
     /** The phone header's menu button (open and close icons), one of MenuIcons' 50 per site. */
     public function menuIcon(): array
     {
-        return \App\Services\Theme\MenuIcons::pick($this->iconSeed());
+        return MenuIcons::pick($this->iconSeed());
     }
 
     /** Which icon shapes the site draws: its own, and new ones with each new template. */
@@ -891,7 +893,7 @@ class ThemeContext
     {
         $owner = $this->ownerType($entry->collection);
 
-        return $owner ? trim($this->pages[$owner]->slug.'/'.$entry->slug, '/') : null;
+        return $owner ? UrlScheme::entryPath($this->site, $entry->collection, (string) $this->pages[$owner]->slug, $entry->slug) : null;
     }
 
     public function entryHref(Entry $entry): ?string
@@ -961,7 +963,7 @@ class ThemeContext
         $types = $this->site->typeConfig()['pages'];
         for ($type = $pageType, $guard = 0; $type && $guard < 5; $type = $types[$type]['parent'] ?? null, $guard++) {
             if ($type === 'blog') {
-                array_unshift($crumbs, ['name' => $this->t('blog'), 'url' => $this->url('blog')]);
+                array_unshift($crumbs, ['name' => $this->t('blog'), 'url' => $this->url(UrlScheme::blogPath($this->site))]);
 
                 continue;
             }
