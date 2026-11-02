@@ -13,10 +13,11 @@ use App\Support\Settings;
 use Illuminate\Support\Str;
 
 /**
- * The one AI picture of a site: the home page's first-screen hero / banner,
- * drawn once in the site's own style when the brand has no picture of its
- * own, and kept on regeneration. Every other place shows real or reference
- * pictures only (user decision 2026-11-02).
+ * AI pictures for the home page's first-screen hero / banner and each main
+ * column's cover, in one site-wide style, drawn once and kept on
+ * regeneration. A slot whose drawing failed shows real or reference-site
+ * pictures. Games, detail pages and articles never get AI pictures (user
+ * decision 2026-11-02).
  */
 class SiteArt
 {
@@ -38,23 +39,19 @@ class SiteArt
     }
 
     /**
-     * The home page's first-screen picture when it still needs an AI picture: no real picture for it
-     * and none drawn yet. No other place of a site gets AI pictures.
+     * Slots still without an AI picture (home first-screen picture, then each main column's cover),
+     * within the per-site limit. Each slot is drawn once and kept.
      *
      * @return array<int, string>
      */
     public function missing(Site $site, ?ThemeContext $ctx = null): array
     {
-        if ((int) Settings::get('ai_images_per_site', 1) <= 0) {
-            return [];
-        }
         $ctx ??= $this->context($site);
-        $slot = $ctx->aiSlot();
-        if ($slot === null || $ctx->realPictures()->isNotEmpty() || filled($site->ai_images[$slot]['path'] ?? null)) {
-            return [];
-        }
+        $slots = $ctx->aiSlots();
+        $drawn = array_keys(array_filter((array) $site->ai_images, fn ($p) => filled($p['path'] ?? null)));
+        $room = max(0, (int) Settings::get('ai_images_per_site', 20) - count(array_intersect($drawn, $slots)));
 
-        return [$slot];
+        return array_slice(array_values(array_diff($slots, $drawn)), 0, $room);
     }
 
     public function canDraw(): bool
@@ -76,7 +73,7 @@ class SiteArt
             [$block, $type] = explode(':', $slot, 2);
             $binary = $this->ai->image($this->prompt($site, $ctx, $block, $type), $site);
             if ($binary === null) {
-                $progress && $progress('AI 首屏大图生成失败，用参考站图片或默认设计');
+                $progress && $progress('AI 配图失败（'.($ctx->pages->get($type)->title ?? $type).'），这里和剩下的位置用参考站图片');
                 break;
             }
             $info = @getimagesizefromstring($binary);
@@ -89,7 +86,7 @@ class SiteArt
             $images[$slot] = ['path' => $path, 'alt' => Str::limit(($ctx->pages->get($type)->title ?? $site->product_name).' – '.$site->product_name, 120, '')];
             $site->forceFill(['ai_images' => $images])->save();
             $made++;
-            $progress && $progress('AI 首屏大图已生成');
+            $progress && $progress('AI 配图 '.($made).'：'.($ctx->pages->get($type)->title ?? $type));
         }
 
         return $made;

@@ -533,12 +533,15 @@ class ThemeContext
         return $this->slots = $slots;
     }
 
-    /** The only slot an AI picture may fill: the home page's first-screen hero / banner. */
-    public function aiSlot(): ?string
+    /**
+     * Slots an AI picture may fill: the home page's first-screen hero / banner and the cover (or
+     * hero / banner) of each main column. Detail pages, sub-pages, games and articles never get one.
+     *
+     * @return array<int, string>
+     */
+    public function aiSlots(): array
     {
-        $slot = $this->pictureSlots()[0] ?? null;
-
-        return $slot !== null && str_ends_with($slot, ':home') && ! str_starts_with($slot, 'cover:') ? $slot : null;
+        return $this->pictureSlots();
     }
 
     /** Content pages without a hero get a cover picture; legal, utility and form pages do not. */
@@ -559,8 +562,8 @@ class ThemeContext
     }
 
     /**
-     * The picture of a page's hero / banner: real pictures are shared out
-     * first, one per slot; slots past them get the site's AI picture.
+     * The picture of a page's hero / banner / cover: the slot's AI picture,
+     * else real pictures shared out one per slot, else reference pictures.
      *
      * @return array{path: string, alt: string}|null
      */
@@ -571,13 +574,14 @@ class ThemeContext
         }
         $slot = $block.':'.$pageType;
         $index = array_search($slot, $this->pictureSlots(), true);
+        // The slot's AI picture first; where drawing failed, real pictures, then the reference site's.
+        $ai = in_array($slot, $this->aiSlots(), true) ? ($this->site->ai_images[$slot] ?? null) : null;
+        if (filled($ai['path'] ?? null)) {
+            return ['path' => $ai['path'], 'alt' => $ai['alt'] ?? $this->brand->product_name];
+        }
         $real = $this->realPictures();
         if ($index !== false && isset($real[$index])) {
             return ['path' => $real[$index]['path'], 'alt' => filled($real[$index]['alt'] ?? null) ? $real[$index]['alt'] : $this->brand->product_name];
-        }
-        $ai = $slot === $this->aiSlot() ? ($this->site->ai_images[$slot] ?? null) : null;
-        if (filled($ai['path'] ?? null)) {
-            return ['path' => $ai['path'], 'alt' => $ai['alt'] ?? $this->brand->product_name];
         }
         // No AI picture: a reference picture the real ones left over (wide ones first), drawn in the site's own random order.
         if ($index !== false && ($pic = $this->referenceSlotPicture($index - $real->count()))) {

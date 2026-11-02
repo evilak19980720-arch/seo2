@@ -100,9 +100,8 @@ class GlobalSettings extends Page
                         Toggle::make('robots_block_ai_training')->label('robots.txt 屏蔽 AI 训练爬虫')->helperText('GPTBot、Google-Extended、CCBot 等，不影响 Google 搜索'),
                         Toggle::make('mfa_required')->label('后台强制两步验证')->helperText('关闭（默认）时可以在个人资料里自愿绑定 Google 身份验证器'),
                         TextInput::make('server_ip')->label('服务器公网 IP')->ip(),
-                        Toggle::make('ai_images_per_site')->label('首页首屏大图用 AI 生成')
-                            ->formatStateUsing(fn ($state) => (int) $state > 0)
-                            ->helperText('只用于首页首屏大图：品牌没有自己的图片时，由「AI 用途分配」里的图片接口生成一张，只生成一次。其他位置（内页、游戏、文章）都不用 AI 图片'),
+                        TextInput::make('ai_images_per_site')->label('每站最多 AI 配图数')->numeric()->minValue(0)->required()
+                            ->helperText('首页首屏大图和各栏目封面由「AI 用途分配」里的图片接口生成，每张只生成一次；生成失败的位置用参考站图片。游戏、详情页和文章不用 AI 图片。填 0 关闭'),
                         Toggle::make('lighthouse_enabled')->label('Lighthouse 检测')
                             ->helperText('抽查页面的性能和 SEO 分，不达标就自动调整设计后重测；也用于检查自定义 CSS 和重建后的抽查。需要服务器装有 Lighthouse，关闭后跳过'),
                         Toggle::make('qa_enabled')->label('生成后 AI 质检（美观 + SEO）')
