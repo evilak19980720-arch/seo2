@@ -2,16 +2,19 @@
 
 namespace App\Services\Sites;
 
+use App\Models\GoneUrl;
 use App\Models\Page;
 use App\Models\Site;
+use App\Services\Render\SiteRenderer;
+use App\Services\Render\StaticSiteBuilder;
 
 /**
  * Each site's own URL words (config/url_slugs.php), so thousands of sites do
  * not share one path layout: page slugs, where detail pages live, the article
  * section, its paging word and where single articles live. Stored on the site
  * (sites.url_scheme) once and kept; a site without one keeps the classic paths
- * (/blog/, /blog/page/2/, detail pages under their list page), so live
- * addresses never move.
+ * (/blog/, /blog/page/2/, detail pages under their list page) until it is
+ * next generated; a live site's old addresses then answer 301 to the new ones.
  */
 class UrlScheme
 {
@@ -50,13 +53,14 @@ class UrlScheme
     }
 
     /**
-     * Draws the site's words once (a site that has a scheme, or a launched site without one, keeps
-     * what it has). Picks are stable per site and favour words fewer sites use.
+     * Draws the site's words once; a site that has a scheme keeps it. Returns true when the words
+     * were drawn just now (the pages then take new slugs too; a live site's old addresses are sent
+     * to the new ones with redirect()). Picks are stable per site and favour words fewer sites use.
      */
-    public static function ensure(Site $site): void
+    public static function ensure(Site $site): bool
     {
-        if (! self::enabled() || filled($site->url_scheme) || $site->launched_at) {
-            return;
+        if (! self::enabled() || filled($site->url_scheme)) {
+            return false;
         }
         $lang = $site->language();
         $pools = config('url_slugs');
@@ -71,6 +75,69 @@ class UrlScheme
         }
         $site->forceFill(['url_scheme' => $scheme])->save();
         self::forget($site->id);
+
+        return true;
+    }
+
+    /**
+     * Every address the site serves, keyed by what it shows (page type, entry, article, list page),
+     * so addresses taken before and after a change can be paired.
+     *
+     * @return array<string, string>
+     */
+    public static function addresses(Site $site): array
+    {
+        $site = $site->fresh(['domain', 'brandProfile']);
+        if (! $site?->domain) {
+            return [];
+        }
+        $renderer = new SiteRenderer($site, StaticSiteBuilder::dirFor($site));
+        $out = [];
+        foreach ($renderer->ctx->pages as $type => $page) {
+            if ($page->slug !== '') {
+                $out["page:{$type}"] = trim($page->slug, '/');
+            }
+        }
+        foreach ($renderer->childPages() as [$page, $child]) {
+            $out["child:{$page->type}:".($child['key'] ?? basename($child['path']))] = trim($child['path'], '/');
+        }
+        foreach ($renderer->entryPages() as $entry) {
+            $out["entry:{$entry->collection}:{$entry->id}"] = trim((string) $renderer->ctx->entryPath($entry), '/');
+        }
+        for ($n = 1; $n <= max(1, $renderer->blogPageCount()); $n++) {
+            $out["blog:{$n}"] = self::blogPath($site, $n);
+        }
+        foreach ($renderer->articles() as $article) {
+            $out["article:{$article->id}"] = $article->path();
+        }
+
+        return $out;
+    }
+
+    /**
+     * Old addresses of a live site answer 301 to where the same thing now lives; an address that is
+     * live again stops redirecting.
+     *
+     * @param  array<string, string>  $before  addresses() taken before the change
+     */
+    public static function redirect(Site $site, array $before): int
+    {
+        $host = $site->domain?->name;
+        if (! $host || $before === []) {
+            return 0;
+        }
+        $after = self::addresses($site);
+        GoneUrl::where('host', $host)->whereIn('path', array_values($after))->delete();
+        $moved = 0;
+        foreach ($before as $key => $old) {
+            $new = $after[$key] ?? null;
+            if ($new !== null && $new !== $old && ! in_array($old, $after, true)) {
+                GoneUrl::updateOrCreate(['host' => $host, 'path' => $old], ['to' => '/'.$new.'/']);
+                $moved++;
+            }
+        }
+
+        return $moved;
     }
 
     /**

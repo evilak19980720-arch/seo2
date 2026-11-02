@@ -620,9 +620,11 @@ class SiteGenerator
         $lang = $site->language();
         ThemeStrings::load($lang);
         $facts = $this->facts($site);
-        // The site's own URL words (article section, detail sections), drawn once for a new site.
-        UrlScheme::ensure($site);
-        $existingSlugs = $site->pages()->pluck('slug', 'type')->all();
+        // The site's own URL words (article section, detail sections), drawn once per site. A site
+        // that had none (built before the words existed) moves to them; live addresses get a 301.
+        $before = UrlScheme::enabled() && blank($site->url_scheme) && $site->launched_at && $site->pages()->exists() ? UrlScheme::addresses($site) : [];
+        $fresh = UrlScheme::ensure($site);
+        $existingSlugs = $fresh ? [] : $site->pages()->pluck('slug', 'type')->all();
         $chosen = [];
         foreach ($types as $type => $def) {
             if ($type !== 'home') {
@@ -682,7 +684,7 @@ class SiteGenerator
             // A drawn word list decides the slug; without one (other languages) the AI's slug is used.
             $pooled = UrlScheme::enabled() && is_array(config("url_slugs.pages.{$type}.{$lang}"));
             $slug = $type === 'home' ? '' : ($pooled ? $defaultSlug : $this->cleanSlug($data['slug'] ?? '', $defaultSlug));
-            if ($existing && $existing->slug !== '' && $site->launched_at) {
+            if ($existing && $existing->slug !== '' && $site->launched_at && ! $fresh) {
                 $slug = $existing->slug; // never move URLs of a live site
             }
             if ($type !== 'home' && in_array($slug, $usedSlugs, true)) {
@@ -741,6 +743,9 @@ class SiteGenerator
             }
             $page->delete();
         });
+        if ($before !== []) {
+            UrlScheme::redirect($site->refresh(), $before);
+        }
     }
 
     /**

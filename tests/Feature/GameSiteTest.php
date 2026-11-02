@@ -803,10 +803,44 @@ class GameSiteTest extends TestCase
         $this->assertGreaterThanOrEqual(10, count(array_unique($games)), 'least-used words first: the 12 game words are spread over 24 sites');
         $this->assertGreaterThanOrEqual(5, count(array_unique($blogs)));
 
-        // A launched site without its own words keeps the classic addresses.
-        $live = $this->gameSite(['domain' => 'live.test', 'launched_at' => now()]);
-        UrlScheme::ensure($live);
-        $this->assertNull($live->fresh()->url_scheme);
-        $this->assertSame('blog/page/2', UrlScheme::blogPath($live->fresh(), 2));
+    }
+
+    public function test_a_live_site_built_with_classic_addresses_moves_to_its_own_words_with_redirects(): void
+    {
+        $this->fakeAi();
+        $site = $this->gameSite(['launched_at' => now()]);
+        $site->update(['structure' => SiteStructure::choose($site, $this->positioning())]);
+        app(SiteGenerator::class)->generatePages($site->fresh(['domain', 'brandProfile']));
+        $site->refresh();
+        $this->addEntries($site);
+        $article = $site->articles()->create(['title' => 'Guia de slots', 'slug' => 'guia-slots', 'type' => 'guide', 'status' => 'published', 'published_at' => now(), 'meta_description' => 'Dicas.', 'body' => '<p>'.str_repeat('Texto do guia. ', 80).'</p>']);
+        $this->assertNull($site->url_scheme);
+        $oldGames = $site->pages()->where('type', 'games')->value('slug');
+        $oldArticle = $article->path();
+        $this->assertSame('blog/guia-slots', $oldArticle);
+
+        config(['platform.randomize_urls' => true]);
+        $site->update(['url_scheme' => null]);
+        app(SiteGenerator::class)->generatePages($site->fresh(['domain', 'brandProfile']));
+        $site->refresh();
+        $scheme = $site->url_scheme;
+        $this->assertIsArray($scheme);
+        $newGames = $site->pages()->where('type', 'games')->value('slug');
+        $this->assertContains($newGames, config('url_slugs.pages.games.pt'));
+        $newArticle = $article->fresh()->path();
+
+        $host = $site->domain->name;
+        if ($newGames !== $oldGames) {
+            $this->assertSame('/'.$newGames.'/', GoneUrl::redirectFor($host, $oldGames));
+        }
+        if ($newArticle !== $oldArticle) {
+            $this->assertSame('/'.$newArticle.'/', GoneUrl::redirectFor($host, $oldArticle));
+        }
+        $this->assertNull(GoneUrl::redirectFor($host, $newGames), 'a live address never redirects');
+
+        // Drawn once: the next run keeps the words and moves nothing.
+        app(SiteGenerator::class)->generatePages($site->fresh(['domain', 'brandProfile']));
+        $this->assertSame($scheme, $site->fresh()->url_scheme);
+        $this->assertSame($newGames, $site->pages()->where('type', 'games')->value('slug'));
     }
 }
