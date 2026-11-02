@@ -144,7 +144,19 @@ class AiRouting extends Page
             return;
         }
         $ok = collect($lines)->every(fn ($l) => str_contains($l, 'OK: '));
-        Notification::make()->{$ok ? 'success' : 'danger'}()->title($ok ? '图片生成正常' : '图片生成测试失败')->body(implode("\n", $lines))->persistent(! $ok)->send();
+        Notification::make()->{$ok ? 'success' : 'danger'}()->title($ok ? '图片生成正常' : '图片生成测试失败')->body(implode("\n", $lines).($this->unsavedImageRoute($row) ? "\n注意：测试用的是页面上填的内容，还没保存，点「保存」后生成站点才会用它" : ''))->persistent(! $ok)->send();
+    }
+
+    protected function unsavedImageRoute(array $row): bool
+    {
+        $saved = (array) (Settings::get('ai_routes', [])['image'] ?? []);
+        foreach (['primary', 'primary_model', 'fallback', 'fallback_model'] as $key) {
+            if (trim((string) ($row[$key] ?? '')) !== trim((string) ($saved[$key] ?? ''))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return array<string, float> this month's AI cost per purpose */
