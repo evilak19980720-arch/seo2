@@ -99,11 +99,16 @@ class AiManager
         foreach ($this->candidates(AiPurpose::Image) as $provider) {
             try {
                 $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $provider->options['image_size'] ?? $size];
-                $res = $this->http($provider)->timeout(240)->post('/images/generations', $payload);
+                // OpenAI-style /images/generations; some services (OpenRouter) take the same request at /images.
+                $endpoint = $provider->options['image_endpoint'] ?? '/images/generations';
+                $res = $this->http($provider)->timeout(240)->post($endpoint, $payload);
+                if (in_array($res->status(), [404, 405], true) && $endpoint === '/images/generations' && ! str_contains((string) $res->json('error.code'), 'model')) {
+                    $res = $this->http($provider)->timeout(240)->post($endpoint = '/images', $payload);
+                }
                 // Providers differ in the sizes they accept: fall back to their default.
                 if ($res->status() === 400) {
                     unset($payload['size']);
-                    $res = $this->http($provider)->timeout(240)->post('/images/generations', $payload);
+                    $res = $this->http($provider)->timeout(240)->post($endpoint, $payload);
                 }
                 $data = $res->throw()->json('data.0') ?? [];
                 $binary = isset($data['b64_json']) ? base64_decode((string) $data['b64_json'], true) : (isset($data['url']) ? Http::timeout(60)->get($data['url'])->throw()->body() : null);
@@ -209,8 +214,19 @@ class AiManager
         })->values();
     }
 
+    /** Model names that are image models, not chat models. */
+    public const IMAGE_MODEL = '/image|dall-?e|imagen|flux|seedream|cogview|wanx|stable-?diffusion|sdxl|kolors|midjourney/i';
+
     public function test(AiProvider $provider): string
     {
+        if (preg_match(self::IMAGE_MODEL, (string) $provider->model)) {
+            $result = 'FAIL: 「模型」填的 '.$provider->model.' 是图片模型，这里要填对话模型（如 gpt-5-mini）。图片模型请在「AI 用途分配 → 图片生成」里填';
+            if ($provider->exists) {
+                $provider->update(['last_tested_at' => now(), 'last_test_result' => mb_substr($result, 0, 255)]);
+            }
+
+            return $result;
+        }
         try {
             $res = $this->send($provider, [['role' => 'user', 'content' => 'Reply with OK']], [], false);
             $result = 'OK: '.mb_substr($res->text, 0, 50);
@@ -256,13 +272,25 @@ class AiManager
             default => (array) ($preset['models'] ?? []),
         };
         $kind = fn (string $id) => match (true) {
-            (bool) preg_match('/image|dall-?e|imagen|flux|seedream|cogview|wanx|stable-?diffusion|sdxl|kolors|midjourney/i', $id) => AiPurpose::Image,
+            (bool) preg_match(self::IMAGE_MODEL, $id) => AiPurpose::Image,
             (bool) preg_match('/embed|bge-|e5-|gte-/i', $id) => AiPurpose::Embedding,
             (bool) preg_match('/whisper|tts|audio|realtime|transcribe|moderation|rerank|sora|video|veo/i', $id) => null,
             default => AiPurpose::Site,
         };
         $want = in_array($purpose, [AiPurpose::Image, AiPurpose::Embedding], true) ? $purpose : AiPurpose::Site;
         $live = array_values(array_filter($live, fn ($id) => $kind($id) === $want));
+        // Services with a separate image catalogue (OpenRouter: /images/models).
+        if ($want === AiPurpose::Image && $live === []) {
+            $live = Cache::remember('ai-image-models:'.$provider->id.':'.md5($provider->base_url.'|'.$provider->api_key), 3600, function () use ($provider) {
+                try {
+                    $res = $this->http($provider)->timeout(15)->retry(0)->get('/images/models');
+
+                    return $res->successful() ? collect((array) $res->json('data'))->map(fn ($m) => is_array($m) ? ($m['id'] ?? null) : $m)->filter(fn ($id) => is_string($id) && $id !== '')->unique()->sort()->values()->all() : [];
+                } catch (Throwable) {
+                    return [];
+                }
+            });
+        }
 
         // Suggested names first (the ones the provider really has, when it told us), then the rest.
         $first = $live === [] ? $suggested : array_values(array_intersect($suggested, $live));

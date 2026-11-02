@@ -174,6 +174,23 @@ class AiRoutingTest extends TestCase
             ->assertSeeHtml('<option value="deepseek-reasoner"');
     }
 
+    public function test_images_fall_back_to_the_images_endpoint_and_image_models_are_not_tested_as_chat(): void
+    {
+        $img = imagecreatetruecolor(4, 4);
+        ob_start();
+        imagepng($img);
+        $png = ob_get_clean();
+        Http::fake([
+            'openai.test/v1/images/generations' => Http::response(['error' => ['message' => 'Not found']], 404),
+            'openai.test/v1/images' => Http::response(['data' => [['b64_json' => base64_encode($png), 'media_type' => 'image/png']]]),
+        ]);
+        $this->route(['image' => ['primary' => $this->openai->id, 'primary_model' => 'openai/gpt-image-2']]);
+        $this->assertSame($png, app(AiManager::class)->image('a cat'));
+
+        $this->openai->update(['model' => 'openai/gpt-image-2']);
+        $this->assertStringContainsString('是图片模型', app(AiManager::class)->test($this->openai));
+    }
+
     public function test_upgrade_assigns_the_current_providers(): void
     {
         Settings::set('ai_routes', []);
