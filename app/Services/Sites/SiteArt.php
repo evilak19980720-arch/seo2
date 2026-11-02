@@ -153,7 +153,7 @@ class SiteArt
                 .' (e.g. a game catalogue column shows a dazzling wall of game worlds; promotions show gifts, coins and celebration; help shows a friendly guide character; news shows a lively stage of announcements).'
                 .' Describe concrete subjects, a full-bleed composition that fills the whole canvas edge to edge (the main subject large and central, supporting elements and a richly detailed background reaching every corner, never an empty or plain half), lighting and colours from the art direction.'
                 .' The picture must feel like the grand key visual of this brand\'s official website: same world, same colour palette, same mood on every slot.'
-                .' Never ask for text, letters, numbers, logos, user interface, real people or real brands.'
+                .' Do not describe any text or lettering (the site name and address are added to the picture separately); never ask for logos, user interface, real people or real brands.'
                 ."\nSlots: ".json_encode($pages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
                 ."\nAnswer: {\"briefs\": {\"<slot>\": \"<brief>\"}}"],
         ];
@@ -183,6 +183,26 @@ class SiteArt
             .' Full-bleed 3:2 landscape composition that fills the ENTIRE canvas edge to edge: large central subject, supporting elements spread across the whole width,'
             .' detailed background in every corner, in the brand colours; no blank, white, plain or empty areas, no half-empty side, no borders, frames, split panels or collage.'
             .' Grand, epic and premium, like a top publisher\'s official key art; cinematic lighting, richly detailed, sharp.'
-            .' Absolutely no text, letters, numbers, logos, watermarks, user interface, buttons, screenshots, real people or real brands (no text anywhere).';
+            .' '.$this->lettering($site)
+            .' Apart from those words: no other text, letters, numbers, logos, watermarks, user interface, buttons, screenshots, real people or real brands.';
+    }
+
+    /**
+     * The site name over its domain, drawn into the picture (user 2026-11-02). Both are short Latin text, which
+     * current image models spell reliably when it is quoted exactly.
+     */
+    public function lettering(Site $site): string
+    {
+        $name = trim((string) $site->product_name);
+        $domain = strtolower(trim((string) $site->domain?->name));
+        if ($name === '' && $domain === '') {
+            return 'Absolutely no text anywhere in the picture.';
+        }
+        $lines = $name !== '' && $domain !== '' && strcasecmp($name, $domain) !== 0
+            ? "exactly two lines: on top the site name \"{$name}\" as a big, bold title, and directly below it the web address \"{$domain}\" in smaller, clean letters"
+            : 'exactly one line: "'.($name !== '' ? $name : $domain).'" as a big, bold title';
+
+        return "Lettering: the picture shows {$lines}, spelled exactly as quoted (same letters, no extra words), centred together in a well-lit, uncluttered spot of the scene"
+            .' (upper or middle area, never cut off at an edge), as polished premium title lettering that matches the art style and colours, crisp and easy to read on top of the art.';
     }
 }

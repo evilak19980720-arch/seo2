@@ -74,7 +74,11 @@ class SiteArtTest extends TestCase
         $style = strstr($this->prompts[0], '.', true);
         foreach ($this->prompts as $prompt) {
             $this->assertStringStartsWith($style, $prompt, 'every picture shares the art direction');
-            $this->assertStringContainsString('no text', $prompt);
+            $this->assertStringContainsString('no other text', $prompt);
+            $this->assertStringContainsString('"'.$site->product_name.'" as a big, bold title', $prompt, 'the site name is drawn in');
+            if ($site->domain) {
+                $this->assertStringContainsString('"'.$site->domain->name.'" in smaller', $prompt, 'the domain sits below it');
+            }
             $this->assertStringContainsString('fills the ENTIRE canvas', $prompt, 'no half-empty pictures');
             $this->assertStringNotContainsString('empty space on one side', $prompt);
         }
