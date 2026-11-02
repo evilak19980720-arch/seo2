@@ -195,18 +195,18 @@ Artisan::command('sites:timing {domain? : 站点域名，留空看最近一次�
 })->purpose('Show how long each step of a site generation took');
 
 Artisan::command('sites:redraw-art {domain : 站点域名，all 表示全部站点}', function (string $domain) {
-    $sites = Site::query()->whereNotNull('ai_images')
+    $sites = Site::query()
         ->when($domain !== 'all', fn ($q) => $q->whereHas('domain', fn ($d) => $d->where('name', $domain)))->get();
     foreach ($sites as $site) {
         $site->forceFill(['ai_images' => null])->save();
         GenerateSiteArtJob::dispatch($site);
         $this->line("{$site->domain?->name}：已清除旧的 AI 配图，后台重新生成");
     }
-    $this->info($sites->isEmpty() ? '没有带 AI 配图的站点' : '完成，画好后页面自动更新');
+    $this->info($sites->isEmpty() ? '没有找到这个站点' : '完成，画好后页面自动更新');
 })->purpose('Drop a site\'s AI pictures and draw them again with the current art direction');
 
 Artisan::command('sites:look {domain}', function (string $domain) {
-    $site = \App\Models\Site::whereHas('domain', fn ($d) => $d->where('name', $domain))->first();
+    $site = Site::whereHas('domain', fn ($d) => $d->where('name', $domain))->first();
     if (! $site) {
         $this->error('没有这个站点');
 

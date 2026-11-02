@@ -41,6 +41,12 @@ class SiteArt
         'EG' => 'Egypt', 'NG' => 'Nigeria', 'ZA' => 'South Africa', 'JP' => 'Japan', 'KR' => 'South Korea', 'TW' => 'Taiwan',
     ];
 
+    /**
+     * Version of the art direction. A picture drawn under an older one counts as missing, so a change to the
+     * prompts reaches every site on its next generation (or sites:redraw-art) without clearing anything by hand.
+     */
+    public const VERSION = 3;
+
     public function __construct(protected AiManager $ai) {}
 
     public function context(Site $site): ThemeContext
@@ -58,7 +64,7 @@ class SiteArt
     {
         $ctx ??= $this->context($site);
         $slots = $ctx->aiSlots();
-        $drawn = array_keys(array_filter((array) $site->ai_images, fn ($p) => filled($p['path'] ?? null)));
+        $drawn = array_keys(array_filter((array) $site->ai_images, fn ($p) => filled($p['path'] ?? null) && (int) ($p['v'] ?? 1) === self::VERSION));
         $room = max(0, (int) Settings::get('ai_images_per_site', 20) - count(array_intersect($drawn, $slots)));
 
         return array_slice(array_values(array_diff($slots, $drawn)), 0, $room);
@@ -95,7 +101,7 @@ class SiteArt
                 continue;
             }
             $images = (array) $site->fresh()->ai_images;
-            $images[$slot] = ['path' => $path, 'alt' => Str::limit(($ctx->pages->get($type)->title ?? $site->product_name).' – '.$site->product_name, 120, '')];
+            $images[$slot] = ['v' => self::VERSION, 'path' => $path, 'alt' => Str::limit(($ctx->pages->get($type)->title ?? $site->product_name).' – '.$site->product_name, 120, '')];
             $site->forceFill(['ai_images' => $images])->save();
             $made++;
             $progress && $progress('AI 配图 '.($made).'：'.($ctx->pages->get($type)->title ?? $type));

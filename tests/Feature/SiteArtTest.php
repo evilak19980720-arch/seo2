@@ -94,6 +94,13 @@ class SiteArtTest extends TestCase
 
         // Regeneration keeps the pictures: nothing is drawn again.
         $this->assertSame([], $art->missing($site));
+        // A picture drawn under an older art direction is drawn again.
+        $old = $site->ai_images;
+        $old[$missing[0]]['v'] = SiteArt::VERSION - 1;
+        $site->forceFill(['ai_images' => $old])->save();
+        $this->assertSame([$missing[0]], $art->missing($site->fresh()));
+        $old[$missing[0]]['v'] = SiteArt::VERSION;
+        $site->forceFill(['ai_images' => $old])->save();
         GenerateSiteArtJob::dispatchSync($site);
         $this->assertCount(count($missing), $this->prompts);
     }
