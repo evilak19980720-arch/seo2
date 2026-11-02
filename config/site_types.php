@@ -19,6 +19,7 @@ return [
     'game_basic' => [
         'label' => '游戏品牌站（简版）',
         'schema' => 'VideoGame',
+        'art' => (require __DIR__.'/game_site.php')['art'],
         // Age / play-responsibly line in the footer.
         'responsible_notice' => true,
         'pages' => [

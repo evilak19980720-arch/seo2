@@ -92,23 +92,40 @@ class SiteArt
         return $made;
     }
 
-    /** The site-wide art direction: one style, the design palette, the product's world. */
+    /**
+     * The site-wide art direction: one look per site (from the site type's own looks when it has
+     * them), the design palette, and what the product's world shows.
+     */
     public function style(Site $site, ThemeContext $ctx): string
     {
-        $colors = collect($ctx->design['colors'] ?? [])->only(['primary', 'secondary', 'accent', 'background'])->filter()->implode(', ');
-        $style = self::STYLES[crc32((string) ($site->domain?->name ?? $site->id)) % count(self::STYLES)];
+        $art = (array) ($site->typeConfig()['art'] ?? []);
+        $styles = array_values((array) ($art['styles'] ?? [])) ?: self::STYLES;
+        $style = $styles[crc32((string) ($site->domain?->name ?? $site->id)) % count($styles)];
+        // The design's colours follow the reference site, so the pictures take them on strongly.
+        $c = (array) ($ctx->design['colors'] ?? []);
+        $hex = fn ($v) => is_string($v) && preg_match('/^#[0-9a-f]{6}$/i', $v) ? $v : null;
+        $tone = ($bg = $hex($c['background'] ?? null)) ? ((0.299 * hexdec(substr($bg, 1, 2)) + 0.587 * hexdec(substr($bg, 3, 2)) + 0.114 * hexdec(substr($bg, 5, 2))) < 110 ? 'dark' : 'light') : null;
+        $colors = collect(['dominant colour' => $c['primary'] ?? null, 'second colour' => $c['secondary'] ?? null, 'accent colour' => $c['accent'] ?? null, 'background tone' => $c['background'] ?? null])
+            ->map($hex)->filter()->map(fn ($v, $k) => "{$k} {$v}")->implode(', ');
+        $colors = $colors !== '' ? $colors.'; the picture must be built on these exact brand colours (the dominant colour clearly leading)'.($tone ? ", on a {$tone} overall tone" : '') : 'vivid brand colours';
+        $world = $art['subject'] ?? ($site->typeConfig()['label'] ?? $site->site_type);
+        $tagline = $ctx->brand->tagline ? ' ('.$ctx->brand->tagline.')' : '';
 
         return "Art direction for every picture of this website: {$style}. Colour palette: {$colors}. "
-            .'Subject world: '.$site->product_name.' – '.($ctx->brand->tagline ?: ($site->typeConfig()['label'] ?? $site->site_type)).'.';
+            ."Brand: {$site->product_name}{$tagline}. Subject world: {$world}."
+            .(isset($art['mood']) ? " Mood: {$art['mood']}." : '');
     }
 
     public function prompt(Site $site, ThemeContext $ctx, string $block, string $type): string
     {
         $page = $ctx->pages->get($type);
         $about = trim(($page->title ?? Str::headline($type)).'. '.($page->meta_description ?? ''));
+        $what = $type === 'home'
+            ? "Wide first-screen key visual for the home page of {$site->product_name}'s official site: the brand's world at its most striking, one clear focal subject"
+            : "Wide cover picture for the \"{$about}\" page: a scene from the same world that shows this page's topic";
 
         return $this->style($site, $ctx)
-            ." Wide {$block} picture for the \"{$about}\" page: an atmospheric scene that fits the page's topic, with empty space on one side for a headline."
-            .' Mood and setting only: no text, letters, numbers, logos, watermarks, user interface, screenshots, real people or real brands.';
+            ." {$what}, with calm empty space on one side for a headline."
+            .' Absolutely no text, letters, numbers, logos, watermarks, user interface, buttons, screenshots, real people or real brands (no text anywhere).';
     }
 }

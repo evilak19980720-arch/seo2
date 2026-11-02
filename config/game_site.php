@@ -82,6 +82,18 @@ return [
     'schema' => 'VideoGame',
     'sectioned' => true,
     'responsible_notice' => true,
+    // AI picture direction (SiteArt): what the pictures show and the looks a site may draw from.
+    'art' => [
+        'subject' => 'the official website of an online slot game brand: glowing slot reels, oversized slot symbols (gems, cherries, bells, crowns, gold coins, lucky clovers), treasure chests and showers of gold coins, a themed mascot character from the game world, celebration light effects',
+        'mood' => 'premium, exciting and polished, like the key visual on a top game publisher\'s official site',
+        'styles' => [
+            'premium 3D game key art, glossy materials, dramatic rim light, sparkles and bokeh',
+            'cinematic fantasy game splash art, epic lighting, rich detail, depth of field',
+            'vibrant cartoon game art, bold shapes, saturated colours, playful energy',
+            'luxurious neon casino-game key visual, gold and glow, reflective surfaces',
+            'festive 3D render of floating slot symbols and coins, soft studio light, high gloss',
+        ],
+    ],
     'main_nav_max' => 8,
     // A site first gets one positioning (drawn at random, a regeneration draws another): it decides the
     // header menu (6–8 entries with home and News), each menu item's dropdown, and the home page's
