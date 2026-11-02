@@ -33,6 +33,7 @@ class GenerationTasksRelationManager extends RelationManager
                 TextColumn::make('pages_done')->label('已完成页面')->formatStateUsing(fn (GenerationTask $r) => "{$r->pages_done} / {$r->pages_total}"),
                 TextColumn::make('started_at')->label('开始')->since(),
                 TextColumn::make('finished_at')->label('结束')->since(),
+                TextColumn::make('duration')->label('耗时')->state(fn (GenerationTask $r) => $r->durationLabel() ?? '—'),
             ])
             ->headerActions([$this->generate('generate', '重新生成')->icon('heroicon-o-sparkles')])
             ->recordActions([
