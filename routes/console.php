@@ -182,7 +182,13 @@ Artisan::command('sites:timing {domain? : 站点域名，留空看最近一次�
         $next = $log[$i + 1]['at'] ?? $task->updated_at?->toDateTimeString();
         $rows[] = ['seconds' => max(0, strtotime((string) $next) - strtotime((string) $line['at'])), 'at' => $line['at'], 'step' => mb_substr((string) $line['step'], 0, 90)];
     }
-    $total = strtotime((string) end($log)['at']) - strtotime((string) $log[0]['at']);
-    $this->info("任务 #{$task->id}（{$task->type}）共 ".round($total / 60, 1).' 分钟，最耗时的步骤：');
+    $running = in_array((string) ($task->status->value ?? $task->status), ['queued', 'running'], true);
+    if ($running) {
+        $last = count($rows) - 1;
+        $rows[$last]['seconds'] = max(0, time() - strtotime((string) $log[$last]['at']));
+        $rows[$last]['step'] .= '（进行中）';
+    }
+    $total = ($running ? time() : strtotime((string) end($log)['at'])) - strtotime((string) $log[0]['at']);
+    $this->info("任务 #{$task->id}（{$task->type}）".($running ? '还在进行，已用 ' : '共 ').round($total / 60, 1).' 分钟，最耗时的步骤：');
     $this->table(['秒', '开始', '步骤'], collect($rows)->sortByDesc('seconds')->take((int) $this->option('top'))->map(fn ($r) => [$r['seconds'], $r['at'], $r['step']])->all());
 })->purpose('Show how long each step of a site generation took');
