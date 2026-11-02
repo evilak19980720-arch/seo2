@@ -99,11 +99,11 @@ class AiManager
         foreach ($this->candidates(AiPurpose::Image) as $provider) {
             try {
                 $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $provider->options['image_size'] ?? $size];
-                $res = $this->imageHttp($provider)->post('/images/generations', $payload);
+                $res = $this->http($provider)->timeout(240)->post('/images/generations', $payload);
                 // Providers differ in the sizes they accept: fall back to their default.
                 if ($res->status() === 400) {
                     unset($payload['size']);
-                    $res = $this->imageHttp($provider)->post('/images/generations', $payload);
+                    $res = $this->http($provider)->timeout(240)->post('/images/generations', $payload);
                 }
                 $data = $res->throw()->json('data.0') ?? [];
                 $binary = isset($data['b64_json']) ? base64_decode((string) $data['b64_json'], true) : (isset($data['url']) ? Http::timeout(60)->get($data['url'])->throw()->body() : null);
@@ -140,15 +140,6 @@ class AiManager
         $message = $e->response->json('error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200);
 
         return trim('HTTP '.$status.$hint.' '.(is_string($message) ? $message : json_encode($message, JSON_UNESCAPED_UNICODE)));
-    }
-
-    /** Image calls go to the provider's own image address when it has one (some relays split text and images). */
-    protected function imageHttp(AiProvider $provider): PendingRequest
-    {
-        $request = $this->http($provider)->timeout(240);
-        $base = trim((string) ($provider->options['image_base_url'] ?? ''));
-
-        return $base !== '' ? $request->baseUrl(rtrim(preg_replace('#/images/generations/?$#', '', $base), '/')) : $request;
     }
 
     /** Embedding vector for dedup, or null when no provider has an embedding model. */

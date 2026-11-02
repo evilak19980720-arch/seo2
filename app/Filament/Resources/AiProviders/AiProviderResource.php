@@ -60,7 +60,6 @@ class AiProviderResource extends Resource
                         }
                         $set('driver', $preset['driver']);
                         $set('base_url', $preset['base_url']);
-                        $set('options.image_base_url', $preset['image_base_url'] ?? null);
                         $set('model', $preset['models'][0] ?? null);
                         $set('supports_vision', (bool) $preset['vision']);
                         if (blank($get('name')) || collect(AiProvider::presets())->pluck('label')->contains($get('name'))) {
@@ -73,9 +72,6 @@ class AiProviderResource extends Resource
                     ->options(['openai' => 'OpenAI 兼容（/chat/completions）', 'anthropic' => 'Anthropic（/v1/messages）', 'azure' => 'Azure OpenAI（部署地址 + api-key）'])->live(),
                 TextInput::make('base_url')->label('Base URL')->required()->default('https://api.openai.com/v1')
                     ->helperText('直连官方或兼容接口，不走代理'),
-                TextInput::make('options.image_base_url')->label('图片接口 Base URL（可空）')->url()
-                    ->placeholder(fn (Get $get) => $get('base_url') ?: 'https://…/v1')
-                    ->helperText('生成图片的地址和文本接口不一样时填，例如 https://xxx/v1（填到 /v1 为止，也可以填完整的 …/images/generations）。留空用上面的 Base URL'),
                 TextInput::make('options.api_version')->label('API 版本')->default('2024-10-21')
                     ->visible(fn (Get $get) => $get('driver') === 'azure'),
                 TextInput::make('api_key')->label('API Key')->password()->revealable()

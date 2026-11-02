@@ -174,20 +174,6 @@ class AiRoutingTest extends TestCase
             ->assertSeeHtml('<option value="deepseek-reasoner"');
     }
 
-    public function test_image_calls_use_the_providers_own_image_address(): void
-    {
-        $img = imagecreatetruecolor(4, 4);
-        ob_start();
-        imagepng($img);
-        $png = ob_get_clean();
-        Http::fake(['img.relay.test/v1/images/generations' => Http::response(['data' => [['b64_json' => base64_encode($png)]]]), '*' => Http::response([], 404)]);
-        $this->openai->update(['options' => ['image_base_url' => 'https://img.relay.test/v1/images/generations']]);
-        $this->route(['image' => ['primary' => $this->openai->id, 'primary_model' => 'gpt-image-2']]);
-
-        $this->assertSame($png, app(AiManager::class)->image('a cat'));
-        Http::assertSent(fn (Request $r) => $r->url() === 'https://img.relay.test/v1/images/generations' && $r->hasHeader('Authorization', 'Bearer o'));
-    }
-
     public function test_upgrade_assigns_the_current_providers(): void
     {
         Settings::set('ai_routes', []);
