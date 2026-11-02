@@ -3,6 +3,7 @@
 use App\Enums\ArticleStatus;
 use App\Enums\SiteStatus;
 use App\Jobs\GenerateArticleJob;
+use App\Jobs\GenerateSiteArtJob;
 use App\Models\AiProvider;
 use App\Models\AiUsageLog;
 use App\Models\Alert;
@@ -192,3 +193,14 @@ Artisan::command('sites:timing {domain? : 站点域名，留空看最近一次�
     $this->info("任务 #{$task->id}（{$task->type}）".($running ? '还在进行，已用 ' : '共 ').round($total / 60, 1).' 分钟，最耗时的步骤：');
     $this->table(['秒', '开始', '步骤'], collect($rows)->sortByDesc('seconds')->take((int) $this->option('top'))->map(fn ($r) => [$r['seconds'], $r['at'], $r['step']])->all());
 })->purpose('Show how long each step of a site generation took');
+
+Artisan::command('sites:redraw-art {domain : 站点域名，all 表示全部站点}', function (string $domain) {
+    $sites = Site::query()->whereNotNull('ai_images')
+        ->when($domain !== 'all', fn ($q) => $q->whereHas('domain', fn ($d) => $d->where('name', $domain)))->get();
+    foreach ($sites as $site) {
+        $site->forceFill(['ai_images' => null])->save();
+        GenerateSiteArtJob::dispatch($site);
+        $this->line("{$site->domain?->name}：已清除旧的 AI 配图，后台重新生成");
+    }
+    $this->info($sites->isEmpty() ? '没有带 AI 配图的站点' : '完成，画好后页面自动更新');
+})->purpose('Drop a site\'s AI pictures and draw them again with the current art direction');
