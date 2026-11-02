@@ -89,9 +89,8 @@ return [
         'label' => 'B.AI（聚合）', 'group' => '国际', 'driver' => 'openai',
         'base_url' => 'https://api.b.ai/v1',
         'models' => ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-5.5', 'gpt-5-mini', 'claude-opus-5.5', 'gemini-4-argon', 'deepseek-v4.1-flash', 'grok-4.6', 'kimi-k3.1-pro', 'glm-5.3-flashx'],
-        'images' => ['gpt-image-2'],
         'embedding' => null, 'vision' => true,
-        'hint' => 'API Key 在 b.ai 控制台创建；模型 ID 以 GET /v1/models 返回为准（只有 gpt-6.1-terra 是文档里写明的），可直接手填其他模型',
+        'hint' => 'API Key 在 b.ai 控制台创建；模型 ID 以 GET /v1/models 返回为准（只有 gpt-6.1-terra 是文档里写明的），可直接手填其他模型。它的 API 没有生成图片接口，图片生成请用其他接口',
     ],
 
     // ---- China ----

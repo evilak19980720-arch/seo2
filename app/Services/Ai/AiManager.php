@@ -11,6 +11,7 @@ use App\Models\Prompt;
 use App\Models\Site;
 use App\Support\Settings;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -113,8 +114,11 @@ class AiManager
 
                 return $binary;
             } catch (Throwable $e) {
-                $this->log($provider, $site, 'image', 0, 0, $e->getMessage());
-                $this->lastImageError = $provider->name.'（'.$provider->image_model.'）：'.mb_substr(trim($e->getMessage()), 0, 300);
+                $why = $e instanceof RequestException
+                    ? 'HTTP '.$e->response->status().($e->response->status() === 404 ? '（这个接口没有 /images/generations 生成图片接口，换一个支持生成图片的接口）' : '').' '.trim((string) ($e->response->json('error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200)))
+                    : trim($e->getMessage());
+                $this->log($provider, $site, 'image', 0, 0, $why);
+                $this->lastImageError = $provider->name.'（'.$provider->image_model.'）：'.mb_substr($why, 0, 300);
             }
         }
 
