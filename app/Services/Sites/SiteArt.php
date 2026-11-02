@@ -45,7 +45,7 @@ class SiteArt
      * Version of the art direction. A picture drawn under an older one counts as missing, so a change to the
      * prompts reaches every site on its next generation (or sites:redraw-art) without clearing anything by hand.
      */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     public function __construct(protected AiManager $ai) {}
 
@@ -89,11 +89,13 @@ class SiteArt
         $briefs = $this->briefs($site, $ctx, $missing);
         foreach ($missing as $slot) {
             [$block, $type] = explode(':', $slot, 2);
-            $binary = $this->ai->image($this->prompt($site, $ctx, $block, $type, $briefs[$slot] ?? null), $site);
+            $ratio = $ctx->slotRatio($slot);
+            $binary = $this->ai->image($this->prompt($site, $ctx, $block, $type, $briefs[$slot] ?? null, $ratio), $site, $ratio);
             if ($binary === null) {
                 $progress && $progress('AI 配图失败（'.($ctx->pages->get($type)->title ?? $type).'），这里和剩下的位置用参考站图片。原因：'.($this->ai->lastImageError ?? '未知'));
                 break;
             }
+            $binary = self::fit($binary, $ratio);
             $info = @getimagesizefromstring($binary);
             $ext = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_WEBP => 'webp'][$info[2] ?? 0] ?? 'png';
             $path = "art/{$site->id}/".Str::slug($slot).'-'.substr(md5($binary), 0, 10).".{$ext}";
@@ -182,7 +184,41 @@ class SiteArt
         return array_filter(array_intersect_key($briefs, array_flip($slots)), fn ($b) => is_string($b) && mb_strlen(trim($b)) > 20);
     }
 
-    public function prompt(Site $site, ThemeContext $ctx, string $block, string $type, ?string $brief = null): string
+    /**
+     * The picture cut to the slot's shape around its centre (models only offer a few sizes), so the stored
+     * file is exactly as wide as the place it fills. Pictures already within 8% of it stay as they are.
+     */
+    public static function fit(string $binary, float $ratio): string
+    {
+        $img = function_exists('imagecreatefromstring') ? @imagecreatefromstring($binary) : false;
+        if (! $img) {
+            return $binary;
+        }
+        [$w, $h] = [imagesx($img), imagesy($img)];
+        if ($h === 0 || abs(($w / $h) / $ratio - 1) < 0.08) {
+            return $binary;
+        }
+        [$cw, $ch] = $w / $h > $ratio ? [(int) round($h * $ratio), $h] : [$w, (int) round($w / $ratio)];
+        $crop = imagecrop($img, ['x' => intdiv($w - $cw, 2), 'y' => intdiv($h - $ch, 2), 'width' => $cw, 'height' => $ch]);
+        if (! $crop) {
+            return $binary;
+        }
+        ob_start();
+        imagepng($crop, null, 6);
+
+        return (string) ob_get_clean() ?: $binary;
+    }
+
+    /** How a width / height ratio reads in a prompt. */
+    protected static function shape(float $ratio): string
+    {
+        $named = [[21 / 8, '21:8 ultra-wide landscape'], [21 / 9, '21:9 ultra-wide landscape'], [16 / 9, '16:9 landscape'], [16 / 10, '16:10 landscape'],
+            [3 / 2, '3:2 landscape'], [4 / 3, '4:3 landscape'], [1.0, '1:1 square'], [3 / 4, '3:4 portrait']];
+
+        return collect($named)->sortBy(fn ($n) => abs($n[0] - $ratio))->first()[1];
+    }
+
+    public function prompt(Site $site, ThemeContext $ctx, string $block, string $type, ?string $brief = null, float $ratio = 1.5): string
     {
         $page = $ctx->pages->get($type);
         $about = trim(($page->title ?? Str::headline($type)).'. '.($page->meta_description ?? ''));
@@ -196,7 +232,7 @@ class SiteArt
 
         return $this->style($site, $ctx)
             .' '.rtrim($what, '. ').'. This picture is '.$role.' of the official website.'
-            .' Full-bleed 3:2 landscape composition that fills the ENTIRE canvas edge to edge: large central subject, supporting elements spread across the whole width,'
+            .' Full-bleed '.self::shape($ratio).' composition that fills the ENTIRE canvas edge to edge: large central subject, supporting elements spread across the whole width,'
             .' detailed background in every corner, in the brand colours; no blank, white, plain or empty areas, no half-empty side, no borders, frames, split panels or collage.'
             .' Grand, epic and premium, like a top publisher\'s official key art; cinematic lighting, richly detailed, sharp.'
             .' '.$this->people($site)
@@ -234,6 +270,6 @@ class SiteArt
             : 'exactly one line: "'.($name !== '' ? $name : $domain).'" as a big, bold title';
 
         return "Lettering: the picture shows {$lines}, spelled exactly as quoted (same letters, no extra words), centred together in a well-lit, uncluttered spot of the scene"
-            .' (upper or middle area, never cut off at an edge), as polished premium title lettering that matches the art style and colours, crisp and easy to read on top of the art.';
+            .' (inside the middle 60% of the width and height, so it survives cropping on phones; never near an edge), as polished premium title lettering that matches the art style and colours, crisp and easy to read on top of the art.';
     }
 }

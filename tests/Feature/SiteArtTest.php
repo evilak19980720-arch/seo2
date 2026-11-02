@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\GenerateSiteArtJob;
 use App\Models\AiProvider;
 use App\Models\GenerationTask;
+use App\Services\Ai\AiManager;
 use App\Services\Render\StaticSiteBuilder;
 use App\Services\Sites\SiteArt;
 use App\Services\Sites\SiteGenerator;
@@ -18,6 +19,8 @@ use Tests\TestCase;
 class SiteArtTest extends TestCase
 {
     use RefreshDatabase;
+
+    private array $sizes = [];
 
     private array $prompts = [];
 
@@ -35,6 +38,7 @@ class SiteArtTest extends TestCase
     {
         Http::fake(['ai.test/v1/images/*' => function (Request $r) {
             $this->prompts[] = $r['prompt'];
+            $this->sizes[] = $r['size'] ?? null;
 
             return Http::response(['data' => [['b64_json' => base64_encode(self::png())]]]);
         }]);
@@ -103,6 +107,29 @@ class SiteArtTest extends TestCase
         $site->forceFill(['ai_images' => $old])->save();
         GenerateSiteArtJob::dispatchSync($site);
         $this->assertCount(count($missing), $this->prompts);
+    }
+
+    public function test_pictures_are_drawn_and_cut_in_the_shape_of_their_place(): void
+    {
+        $site = $this->site();
+        $art = app(SiteArt::class);
+        $ctx = $art->context($site);
+        $this->assertSame(21 / 8, $ctx->slotRatio('cover:games'));
+        $ratio = $ctx->slotRatio('hero:home');
+        $this->assertContains(round($ratio, 3), array_map(fn ($r) => round($r, 3), [4 / 3, 21 / 9, 16 / 9, 16 / 10, 1.0]));
+
+        $art->draw($site);
+        $this->assertContains('1536x1024', $this->sizes, 'gpt-image gets one of its own sizes');
+        foreach ($site->fresh()->ai_images as $slot => $picture) {
+            $info = getimagesizefromstring(Media::get($picture['path']));
+            $this->assertEqualsWithDelta($ctx->slotRatio($slot), $info[0] / $info[1], 0.05, "{$slot} is cut to its place");
+        }
+        $this->assertStringContainsString('21:8 ultra-wide landscape', collect($this->prompts)->last());
+
+        $this->assertSame('1792x1024', AiManager::sizeFor('dall-e-3', 21 / 9));
+        $this->assertSame('1024x1024', AiManager::sizeFor('gpt-image-1', 1.0));
+        $this->assertSame('2048x768', AiManager::sizeFor('flux-1', 21 / 8));
+        $this->assertSame('1536x2048', AiManager::sizeFor('seedream', 3 / 4));
     }
 
     public function test_ai_pictures_come_before_real_ones_and_a_failed_slot_shows_a_real_one(): void

@@ -156,12 +156,16 @@ class AiManager
     /** Why the last image() call returned null, for the task log. */
     public ?string $lastImageError = null;
 
-    public function image(string $prompt, ?Site $site = null, string $size = '1536x1024'): ?string
+    /**
+     * @param  float  $ratio  width / height of the place the picture is shown in; each model gets the size
+     *                        closest to it that it supports
+     */
+    public function image(string $prompt, ?Site $site = null, float $ratio = 1.5): ?string
     {
         $this->lastImageError = '没有配置图片接口：在「AI 用途分配 → 图片生成」选接口并填图片模型';
         foreach ($this->candidates(AiPurpose::Image) as $provider) {
             try {
-                $binary = $this->draw($provider, $prompt, $size);
+                $binary = $this->draw($provider, $prompt, self::sizeFor((string) $provider->image_model, $ratio));
                 $this->log($provider, $site, 'image', 0, 0);
 
                 return $binary;
@@ -175,11 +179,34 @@ class AiManager
         return null;
     }
 
+    /**
+     * The request size for a picture of this shape: OpenAI models only take a few fixed sizes, the others
+     * (FLUX, Seedream, CogView, Kolors…) take any size in steps of 64 up to about 2048 px.
+     */
+    public static function sizeFor(string $model, float $ratio): string
+    {
+        $ratio = max(0.4, min(3.0, $ratio));
+        $orient = $ratio > 1.2 ? 'wide' : ($ratio < 0.83 ? 'tall' : 'square');
+        if (preg_match('/gpt-image/i', $model)) {
+            return ['wide' => '1536x1024', 'tall' => '1024x1536', 'square' => '1024x1024'][$orient];
+        }
+        if (preg_match('/dall-e-3/i', $model)) {
+            return ['wide' => '1792x1024', 'tall' => '1024x1792', 'square' => '1024x1024'][$orient];
+        }
+        if (preg_match('/dall-e-2/i', $model)) {
+            return '1024x1024';
+        }
+        [$w, $h] = $ratio >= 1 ? [2048, 2048 / $ratio] : [2048 * $ratio, 2048];
+        $step = fn ($v) => max(512, (int) round($v / 64) * 64);
+
+        return $step($w).'x'.$step($h);
+    }
+
     /** One picture from this provider's image model, as binary; throws when it fails. */
     protected function draw(AiProvider $provider, string $prompt, string $size = '1536x1024', int $timeout = 240, bool $retry = true): string
     {
         $client = fn () => $retry ? $this->http($provider)->timeout($timeout) : $this->http($provider)->timeout($timeout)->retry(0);
-        $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $provider->options['image_size'] ?? $size];
+        $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $size];
         // OpenAI-style /images/generations; some services (OpenRouter) take the same request at /images.
         $endpoint = $provider->options['image_endpoint'] ?? '/images/generations';
         $res = $client()->post($endpoint, $payload);

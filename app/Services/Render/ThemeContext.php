@@ -546,6 +546,33 @@ class ThemeContext
         return array_values(array_filter($this->pictureSlots(), fn ($slot) => in_array(explode(':', $slot, 2)[1], $types, true)));
     }
 
+    /**
+     * Width / height of the box a slot's picture fills on a desktop screen, from the layout the page's block
+     * uses (split hero 4:3, stacked 21:9, full-background hero 16:9, page cover 21:8…), so AI pictures are drawn
+     * in the shape they are shown in.
+     */
+    public function slotRatio(string $slot): float
+    {
+        [$block, $type] = array_pad(explode(':', $slot, 2), 2, 'home');
+        if ($block === 'cover') {
+            return 21 / 8;
+        }
+        $entry = collect($this->blocks($type))->firstWhere('block', $block) ?? [];
+        $variant = $entry['variant'] ?? null;
+        $base = Variants::base($block, $variant);
+        if ($block === 'hero' && $variant === 'royal') {
+            return 1.0;
+        }
+
+        return match ($block === 'hero' ? $base : $block) {
+            'split' => 4 / 3,
+            'stacked' => 21 / 9,
+            'image-bg', 'centered' => 16 / 9,
+            'banner' => 21 / 9,
+            default => 16 / 10,
+        };
+    }
+
     /** Page types of the header menu's top-level items, in menu order. */
     public function menuTypes(): array
     {
