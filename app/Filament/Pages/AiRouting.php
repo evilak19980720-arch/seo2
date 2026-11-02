@@ -6,6 +6,7 @@ use App\Enums\AiPurpose;
 use App\Filament\Concerns\EditableNavigation;
 use App\Models\AiProvider;
 use App\Models\AiUsageLog;
+use App\Services\Ai\AiManager;
 use App\Support\Settings;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -18,6 +19,7 @@ use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use UnitEnum;
@@ -60,17 +62,29 @@ class AiRouting extends Page
             $own = $purpose->modelField() !== 'model';
             $example = [AiPurpose::Image->value => 'gpt-image-1', AiPurpose::Embedding->value => 'text-embedding-3-small'][$purpose->value] ?? null;
             $hint = fn (?string $id) => $own ? '例如 '.$example : (($p = $providers->firstWhere('id', (int) $id)) && filled($p->model) ? '留空用接口里的 '.$p->model : '留空用接口里的模型');
+            // The chosen provider's models for this purpose: a drop-down list that still takes any name.
+            $list = fn (?string $id) => ($p = $providers->firstWhere('id', (int) $id)) ? app(AiManager::class)->models($p, $purpose) : [];
             $model = fn (string $which) => TextInput::make("routes.{$purpose->value}.{$which}_model")->label($own ? '模型' : '模型（可空）')
                 ->placeholder(fn (Get $get) => $hint($get("routes.{$purpose->value}.{$which}")))
+                ->datalist(fn (Get $get) => $list($get("routes.{$purpose->value}.{$which}")))
+                ->helperText(fn (Get $get) => filled($get("routes.{$purpose->value}.{$which}")) ? '点输入框可从这个接口的模型里选，也能手填' : null)
                 ->required(fn (Get $get) => $own && filled($get("routes.{$purpose->value}.{$which}")));
+            // Picking a provider fills the model with its first fitting one (a chat purpose may stay empty to use the provider's own).
+            $fill = fn (string $which) => function ($state, Set $set) use ($purpose, $which, $own, $list, $providers) {
+                $first = $list($state)[0] ?? null;
+                $p = $providers->firstWhere('id', (int) $state);
+                $set("routes.{$purpose->value}.{$which}_model", $own ? $first : ($p?->model ?: $first));
+            };
 
             return Section::make($purpose->getLabel())
                 ->description($purpose->description().'　本月花费 $'.number_format($spend[$purpose->value] ?? 0, 2))
                 ->columns(2)
                 ->schema([
-                    Select::make("routes.{$purpose->value}.primary")->label('主接口')->options($options)->placeholder('未分配（用默认接口）')->live(),
+                    Select::make("routes.{$purpose->value}.primary")->label('主接口')->options($options)->placeholder('未分配（用默认接口）')->live()
+                        ->afterStateUpdated($fill('primary')),
                     $model('primary'),
                     Select::make("routes.{$purpose->value}.fallback")->label('备用接口')->options($options)->placeholder('无')->live()
+                        ->afterStateUpdated($fill('fallback'))
                         ->helperText('主接口出错、超时或超出月预算时自动改用'),
                     $model('fallback'),
                 ]);

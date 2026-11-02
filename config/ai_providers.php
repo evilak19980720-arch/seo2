@@ -8,6 +8,7 @@
 | driver: openai (OpenAI-compatible /chat/completions), anthropic (/v1/messages),
 |         azure (Azure OpenAI deployment URL + api-key header)
 | embedding: suggested embedding model when the provider offers /embeddings
+| images: suggested image models (OpenAI-compatible /images/generations)
 | key_required: false for local servers (Ollama)
 */
 
@@ -17,6 +18,7 @@ return [
         'label' => 'OpenAI', 'group' => '国际', 'driver' => 'openai',
         'base_url' => 'https://api.openai.com/v1',
         'models' => ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini'],
+        'images' => ['gpt-image-1-mini', 'gpt-image-1', 'dall-e-3'],
         'embedding' => 'text-embedding-3-small', 'vision' => true,
     ],
     'anthropic' => [
@@ -35,6 +37,7 @@ return [
         'label' => 'Azure OpenAI', 'group' => '国际', 'driver' => 'azure',
         'base_url' => 'https://{资源名}.openai.azure.com/openai/deployments/{部署名}',
         'models' => ['gpt-4.1', 'gpt-4o', 'gpt-4o-mini'],
+        'images' => ['gpt-image-1', 'dall-e-3'],
         'embedding' => null, 'vision' => true,
         'hint' => 'Base URL 填到部署名为止；模型填部署对应的模型名（仅用于记录）',
     ],
@@ -42,6 +45,7 @@ return [
         'label' => 'xAI Grok', 'group' => '国际', 'driver' => 'openai',
         'base_url' => 'https://api.x.ai/v1',
         'models' => ['grok-4', 'grok-3', 'grok-3-mini'],
+        'images' => ['grok-2-image'],
         'embedding' => null, 'vision' => true,
     ],
     'mistral' => [
@@ -72,6 +76,7 @@ return [
         'label' => 'Together AI', 'group' => '国际', 'driver' => 'openai',
         'base_url' => 'https://api.together.xyz/v1',
         'models' => ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'deepseek-ai/DeepSeek-V3', 'Qwen/Qwen2.5-72B-Instruct-Turbo'],
+        'images' => ['black-forest-labs/FLUX.1-schnell'],
         'embedding' => 'BAAI/bge-large-en-v1.5', 'vision' => false,
     ],
     'openrouter' => [
@@ -84,6 +89,7 @@ return [
         'label' => 'B.AI（聚合）', 'group' => '国际', 'driver' => 'openai',
         'base_url' => 'https://api.b.ai/v1',
         'models' => ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-5.5', 'gpt-5-mini', 'claude-opus-5.5', 'gemini-4-argon', 'deepseek-v4.1-flash', 'grok-4.6', 'kimi-k3.1-pro', 'glm-5.3-flashx'],
+        'images' => ['gpt-image-2'],
         'embedding' => null, 'vision' => true,
         'hint' => 'API Key 在 b.ai 控制台创建；模型 ID 以 GET /v1/models 返回为准（只有 gpt-6.1-terra 是文档里写明的），可直接手填其他模型',
     ],
@@ -106,6 +112,7 @@ return [
         'label' => '豆包（火山方舟）', 'group' => '国内', 'driver' => 'openai',
         'base_url' => 'https://ark.cn-beijing.volces.com/api/v3',
         'models' => ['doubao-seed-1-6-250615', 'doubao-1-5-pro-32k-250115'],
+        'images' => ['doubao-seedream-4-0-250828'],
         'embedding' => null, 'vision' => true,
         'hint' => '模型可填模型 ID 或推理接入点 ID（ep-xxxx）',
     ],
@@ -119,6 +126,7 @@ return [
         'label' => '智谱 GLM', 'group' => '国内', 'driver' => 'openai',
         'base_url' => 'https://open.bigmodel.cn/api/paas/v4',
         'models' => ['glm-4.5', 'glm-4-plus', 'glm-4-flash', 'glm-4v-plus'],
+        'images' => ['cogview-4'],
         'embedding' => 'embedding-3', 'vision' => true,
     ],
     'qianfan' => [
@@ -162,6 +170,7 @@ return [
         'label' => '硅基流动（聚合）', 'group' => '国内', 'driver' => 'openai',
         'base_url' => 'https://api.siliconflow.cn/v1',
         'models' => ['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen2.5-72B-Instruct', 'THUDM/glm-4-9b-chat'],
+        'images' => ['Kwai-Kolors/Kolors'],
         'embedding' => 'BAAI/bge-m3', 'vision' => false,
     ],
 

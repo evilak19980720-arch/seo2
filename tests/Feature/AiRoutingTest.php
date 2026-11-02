@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AiPurpose;
 use App\Enums\PromptType;
 use App\Filament\Pages\AiRouting;
 use App\Models\AiProvider;
@@ -132,6 +133,7 @@ class AiRoutingTest extends TestCase
 
     public function test_routing_page_saves_the_assignment(): void
     {
+        Http::fake(['*' => Http::response(['data' => []])]);
         $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
         $this->get('https://admin.test/admin/ai-routing')->assertOk()->assertSee('网站生成')->assertSee('查重向量');
 
@@ -145,6 +147,31 @@ class AiRoutingTest extends TestCase
         $this->assertSame($this->deepseek->id, $routes['article']['primary']);
         $this->assertSame('gpt-5-codex', $routes['site']['primary_model']);
         $this->assertNull($routes['image']['primary']);
+    }
+
+    public function test_picking_a_provider_offers_its_models_for_the_purpose(): void
+    {
+        Http::fake([
+            'openai.test/v1/models' => Http::response(['data' => [['id' => 'gpt-5'], ['id' => 'gpt-5-mini'], ['id' => 'gpt-image-1-mini'], ['id' => 'text-embedding-3-small'], ['id' => 'whisper-1'], ['id' => 'dall-e-3']]]),
+            'deepseek.test/v1/models' => Http::response('nope', 500),
+        ]);
+        $this->openai->update(['preset' => 'openai']);
+        $this->deepseek->update(['preset' => 'deepseek']);
+        $ai = app(AiManager::class);
+
+        $this->assertSame(['gpt-5', 'gpt-5-mini'], $ai->models($this->openai, AiPurpose::Site), 'the preset order first, only what the key really has');
+        $this->assertSame(['gpt-image-1-mini', 'dall-e-3'], $ai->models($this->openai, AiPurpose::Image));
+        $this->assertSame(['text-embedding-3-small'], $ai->models($this->openai, AiPurpose::Embedding));
+        $this->assertSame(['deepseek-chat', 'deepseek-reasoner'], $ai->models($this->deepseek, AiPurpose::Article), 'no list from the provider: the preset suggestions');
+        Http::assertSentCount(2);
+
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+        Livewire::test(AiRouting::class)
+            ->set('data.routes.image.primary', (string) $this->openai->id)
+            ->assertSet('data.routes.image.primary_model', 'gpt-image-1-mini')
+            ->set('data.routes.article.primary', (string) $this->deepseek->id)
+            ->assertSet('data.routes.article.primary_model', 'deepseek-chat')
+            ->assertSeeHtml('<option value="deepseek-reasoner"');
     }
 
     public function test_upgrade_assigns_the_current_providers(): void

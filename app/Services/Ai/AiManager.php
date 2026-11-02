@@ -198,6 +198,52 @@ class AiManager
         return $result;
     }
 
+    /**
+     * Model names the provider offers for a purpose: its live /models list (cached an hour), else the
+     * preset's suggestions. Image and embedding purposes keep the names that look like such models.
+     *
+     * @return array<int, string>
+     */
+    public function models(AiProvider $provider, AiPurpose $purpose): array
+    {
+        $live = Cache::remember('ai-models:'.$provider->id.':'.md5($provider->base_url.'|'.$provider->api_key), 3600, function () use ($provider) {
+            try {
+                $request = $this->http($provider)->timeout(15)->retry(0);
+                if ($provider->driver === 'anthropic') {
+                    $request = $request->withHeaders(['x-api-key' => (string) $provider->api_key, 'anthropic-version' => '2023-06-01']);
+                }
+                $res = $request->get($provider->driver === 'anthropic' ? '/v1/models' : '/models', $provider->driver === 'anthropic' ? ['limit' => 1000] : []);
+                $rows = $res->successful() ? (array) ($res->json('data') ?? $res->json('models') ?? []) : [];
+
+                return collect($rows)->map(fn ($m) => is_array($m) ? ($m['id'] ?? $m['name'] ?? null) : $m)
+                    ->filter(fn ($id) => is_string($id) && $id !== '')->map(fn ($id) => preg_replace('#^models/#', '', $id))
+                    ->unique()->sort()->values()->all();
+            } catch (Throwable) {
+                return [];
+            }
+        });
+
+        $preset = AiProvider::presets()[$provider->preset] ?? [];
+        $suggested = match ($purpose) {
+            AiPurpose::Image => (array) ($preset['images'] ?? []),
+            AiPurpose::Embedding => array_filter([(string) ($preset['embedding'] ?? '')]),
+            default => (array) ($preset['models'] ?? []),
+        };
+        $kind = fn (string $id) => match (true) {
+            (bool) preg_match('/image|dall-?e|imagen|flux|seedream|cogview|wanx|stable-?diffusion|sdxl|kolors|midjourney/i', $id) => AiPurpose::Image,
+            (bool) preg_match('/embed|bge-|e5-|gte-/i', $id) => AiPurpose::Embedding,
+            (bool) preg_match('/whisper|tts|audio|realtime|transcribe|moderation|rerank|sora|video|veo/i', $id) => null,
+            default => AiPurpose::Site,
+        };
+        $want = in_array($purpose, [AiPurpose::Image, AiPurpose::Embedding], true) ? $purpose : AiPurpose::Site;
+        $live = array_values(array_filter($live, fn ($id) => $kind($id) === $want));
+
+        // Suggested names first (the ones the provider really has, when it told us), then the rest.
+        $first = $live === [] ? $suggested : array_values(array_intersect($suggested, $live));
+
+        return array_values(array_unique([...$first, ...$live]));
+    }
+
     protected function withSlot(AiProvider $provider, callable $callback): mixed
     {
         $slots = max(1, $provider->max_concurrency);
