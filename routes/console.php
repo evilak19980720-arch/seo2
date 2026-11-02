@@ -9,6 +9,7 @@ use App\Models\Alert;
 use App\Models\AnalyticsCache;
 use App\Models\ArticleTask;
 use App\Models\Domain;
+use App\Models\GenerationTask;
 use App\Models\Site;
 use App\Services\Content\ArticlePipeline;
 use App\Services\Content\PublishScheduler;
@@ -165,3 +166,23 @@ Artisan::command('ai:errors {purpose? : 例如 image、article_generate} {--n=10
     $names = AiProvider::pluck('name', 'id');
     $this->table(['时间', '接口', '用途', '错误'], $rows->map(fn ($r) => [$r->created_at, $names[$r->ai_provider_id] ?? $r->ai_provider_id, $r->purpose, mb_substr((string) $r->error, 0, 300)])->all());
 })->purpose('Show the latest failed AI calls with their error');
+
+Artisan::command('sites:timing {domain? : 站点域名，留空看最近一次生成} {--top=15}', function (?string $domain = null) {
+    $task = GenerationTask::query()
+        ->when($domain, fn ($q) => $q->whereHas('site.domain', fn ($d) => $d->where('name', $domain)))
+        ->latest('id')->first();
+    if (! $task || empty($task->log)) {
+        $this->error('没有找到生成记录');
+
+        return;
+    }
+    $log = array_values((array) $task->log);
+    $rows = [];
+    foreach ($log as $i => $line) {
+        $next = $log[$i + 1]['at'] ?? $task->updated_at?->toDateTimeString();
+        $rows[] = ['seconds' => max(0, strtotime((string) $next) - strtotime((string) $line['at'])), 'at' => $line['at'], 'step' => mb_substr((string) $line['step'], 0, 90)];
+    }
+    $total = strtotime((string) end($log)['at']) - strtotime((string) $log[0]['at']);
+    $this->info("任务 #{$task->id}（{$task->type}）共 ".round($total / 60, 1).' 分钟，最耗时的步骤：');
+    $this->table(['秒', '开始', '步骤'], collect($rows)->sortByDesc('seconds')->take((int) $this->option('top'))->map(fn ($r) => [$r['seconds'], $r['at'], $r['step']])->all());
+})->purpose('Show how long each step of a site generation took');
