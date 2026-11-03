@@ -202,9 +202,50 @@ class AiManager
         return $step($w).'x'.$step($h);
     }
 
+    /**
+     * Gemini's own image models (gemini-…-image) only answer on Google's generateContent API, not on the
+     * OpenAI-compatible /images/generations (which serves Imagen only), so they are called there directly.
+     */
+    protected static function geminiNative(AiProvider $provider): bool
+    {
+        return str_contains((string) $provider->base_url, 'generativelanguage.googleapis.com')
+            && (bool) preg_match('/^(models\/)?gemini-.*image/i', (string) $provider->image_model);
+    }
+
+    protected function drawGemini(AiProvider $provider, string $prompt, string $size, int $timeout, bool $retry): string
+    {
+        [$w, $h] = array_map('intval', explode('x', $size.'x')) + [1024, 1024];
+        $ratio = $h > 0 ? $w / $h : 1.5;
+        // The aspect ratios generateContent accepts; the closest one is asked for.
+        $ratios = ['1:1' => 1, '3:2' => 1.5, '2:3' => 2 / 3, '4:3' => 4 / 3, '3:4' => 0.75, '16:9' => 16 / 9, '9:16' => 9 / 16, '21:9' => 21 / 9, '5:4' => 1.25, '4:5' => 0.8];
+        $aspect = collect($ratios)->sortBy(fn ($r) => abs($r - $ratio))->keys()->first();
+        $root = preg_replace('#/v1(beta)?(/openai)?/?$#', '', rtrim((string) $provider->base_url, '/'));
+        $model = preg_replace('#^models/#', '', (string) $provider->image_model);
+        $request = Http::acceptJson()->timeout($timeout)->withHeaders(['x-goog-api-key' => (string) $provider->api_key]);
+        $request = $retry ? $request->retry(2, 2000, throw: false) : $request;
+        $body = ['contents' => [['parts' => [['text' => mb_substr($prompt, 0, 3000)]]]], 'generationConfig' => ['responseModalities' => ['IMAGE'], 'imageConfig' => ['aspectRatio' => $aspect]]];
+        $res = $request->post("{$root}/v1beta/models/{$model}:generateContent", $body);
+        // Older image models take no imageConfig: try once without it.
+        if ($res->status() === 400 && ! str_contains(strtolower((string) $res->json('error.message')), 'location')) {
+            unset($body['generationConfig']['imageConfig']);
+            $res = $request->post("{$root}/v1beta/models/{$model}:generateContent", $body);
+        }
+        $parts = (array) $res->throw()->json('candidates.0.content.parts');
+        $data = collect($parts)->map(fn ($p) => $p['inlineData']['data'] ?? $p['inline_data']['data'] ?? null)->filter()->first();
+        $binary = is_string($data) ? base64_decode($data, true) : false;
+        if (! is_string($binary) || $binary === '' || ! @getimagesizefromstring($binary)) {
+            throw new AiException('Gemini returned no picture'.(($why = $res->json('candidates.0.finishReason')) ? " ({$why})" : '').'.');
+        }
+
+        return $binary;
+    }
+
     /** One picture from this provider's image model, as binary; throws when it fails. */
     protected function draw(AiProvider $provider, string $prompt, string $size = '1536x1024', int $timeout = 240, bool $retry = true): string
     {
+        if (self::geminiNative($provider)) {
+            return $this->drawGemini($provider, $prompt, $size, $timeout, $retry);
+        }
         $client = fn () => $retry ? $this->http($provider)->timeout($timeout) : $this->http($provider)->timeout($timeout)->retry(0);
         $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $size];
         // OpenAI-style /images/generations; some services (OpenRouter) take the same request at /images.

@@ -156,6 +156,21 @@ class AiRoutingTest extends TestCase
         $this->assertNull(app(AiManager::class)->image('a cat'));
     }
 
+    public function test_gemini_image_models_use_generate_content(): void
+    {
+        $img = imagecreatetruecolor(4, 4);
+        ob_start();
+        imagepng($img);
+        $png = ob_get_clean();
+        $gemini = AiProvider::create(['name' => 'Gemini', 'driver' => 'openai', 'base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai', 'api_key' => 'gk', 'model' => 'gemini-3.8-flash', 'is_active' => true]);
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => 'here'], ['inlineData' => ['mimeType' => 'image/png', 'data' => base64_encode($png)]]]]]]])]);
+        $this->route(['image' => ['primary' => $gemini->id, 'primary_model' => 'gemini-3-pro-image-preview']]);
+
+        $this->assertSame($png, app(AiManager::class)->image('a cat', null, 21 / 9));
+        Http::assertSent(fn (Request $r) => $r->url() === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image-preview:generateContent'
+            && $r->hasHeader('x-goog-api-key', 'gk') && $r['generationConfig']['imageConfig']['aspectRatio'] === '21:9');
+    }
+
     public function test_routing_page_saves_the_assignment(): void
     {
         Http::fake(['*' => Http::response(['data' => []])]);
