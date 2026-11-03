@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 | 后台域名 | 直接回车先用服务器 IP（`http://IP/admin`，不需要证书）；之后用 `sitectl domain` 换成域名 |
 | 后台登录账号 | 默认 `admin`，只能用字母、数字、`_ . -`；密码自动生成 |
 | Cloudflare API Token | 可跳过，之后在后台填；用域名时填了会自动把后台域名指向本机并签发证书，不填先用自签证书 |
-| 系统时区 | 默认 `America/Sao_Paulo` |
+| 系统时区 | 默认跟随服务器当前的系统时区，也可以自己填，如 `Asia/Shanghai`、`America/Sao_Paulo` |
 | 80/443 只允许 Cloudflare | 只在用域名时问，默认 yes，源站 IP 被扫也打不开网站；用 IP 时不开启。SSH 不受影响 |
 
 无人值守（不提问）：
