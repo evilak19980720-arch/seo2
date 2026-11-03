@@ -30,9 +30,10 @@ return [
     'gemini' => [
         'label' => 'Google Gemini', 'group' => '国际', 'driver' => 'openai',
         'base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai',
-        'models' => ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
-        'images' => ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview'],
+        'models' => ['gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'],
+        'images' => ['gemini-3-pro-image-preview', 'gemini-2.5-flash-image'],
         'embedding' => 'gemini-embedding-001', 'vision' => true,
+        'hint' => '新注册的 Key 用不了旧模型（2.5 系列会返回 404 no longer available）：选模型时用下拉框，里面是这个 Key 实际能用的模型',
     ],
     'azure' => [
         'label' => 'Azure OpenAI', 'group' => '国际', 'driver' => 'azure',
