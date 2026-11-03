@@ -86,9 +86,14 @@ const stem = opt.out.replace(/\.json$/i, '');
 const progressFile = stem + '.providers.json';
 const gamesFile = stem + '.games.ndjson';
 const state = { providers: fs.existsSync(progressFile) ? JSON.parse(fs.readFileSync(progressFile, 'utf8')) : {}, games: new Set() };
-if (fs.existsSync(gamesFile)) {
-  for (const line of fs.readFileSync(gamesFile, 'utf8').split('\n')) {
-    if (!line.trim()) continue;
+// The games file grows past 1 GB with pictures inlined: always read it line by line, never as one string.
+async function* gameLines() {
+  if (!fs.existsSync(gamesFile)) return;
+  const rl = require('readline').createInterface({ input: fs.createReadStream(gamesFile, 'utf8'), crlfDelay: Infinity });
+  for await (const line of rl) if (line.trim()) yield line;
+}
+async function loadProgress() {
+  for await (const line of gameLines()) {
     try { const g = JSON.parse(line); state.games.add(g._href); known.add(keyFor(g.title)); } catch {}
   }
 }
@@ -212,6 +217,7 @@ async function game(page, context, card) {
 }
 
 (async () => {
+  await loadProgress();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gambl-'));
   const context = await chromium.launchPersistentContext(profile, { channel: 'chrome', headless: false, viewport: { width: 1366, height: 900 }, locale: 'zh-CN' });
   const page = context.pages()[0] || (await context.newPage());
@@ -272,18 +278,22 @@ async function game(page, context, card) {
 
   // Output in parts of --split games, each with the providers of its games.
   const providers = Object.values(state.providers).map(({ types, ...p }) => p);
-  const lines = fs.existsSync(gamesFile) ? fs.readFileSync(gamesFile, 'utf8').split('\n').filter((l) => l.trim()) : [];
   let part = 0;
   let total = 0;
   const files = [];
-  for (let i = 0; i < lines.length; i += opt.split) {
-    const games = lines.slice(i, i + opt.split).map((l) => { const { _href, ...g } = JSON.parse(l); return g; });
+  const write = (games) => {
     const names = new Set(games.map((g) => g.provider));
     const file = `${stem}-${String(++part).padStart(3, '0')}.json`;
     fs.writeFileSync(file, JSON.stringify({ source: 'gambl.com', providers: providers.filter((p) => names.has(p.name)), games }));
     files.push(`${path.basename(file)}（${games.length} 款，${(fs.statSync(file).size / 1048576).toFixed(1)} MB）`);
     total += games.length;
+  };
+  let batch = [];
+  for await (const line of gameLines()) {
+    try { const { _href, ...g } = JSON.parse(line); batch.push(g); } catch { continue; }
+    if (batch.length >= opt.split) { write(batch); batch = []; }
   }
+  if (batch.length) write(batch);
   console.log(`\n完成：本次新采 ${added} 款，累计 ${total} 款，厂商 ${providers.length} 家，分成 ${files.length} 个文件：\n  ${files.join('\n  ')}`);
   if (failed.length) console.log('失败的页面（再运行一次同样的命令会重试）：\n' + failed.join('\n'));
   console.log('导入：后台 游戏库 › 上传 JSON 导入（逐个文件），或服务器上 php artisan games:import 文件名');
