@@ -114,7 +114,7 @@ if [ "$MEM_MB" -lt 4000 ] && ! swapon --show | grep -q .; then
 fi
 apt-get update -q
 apt-get install -y -q ca-certificates curl gnupg git unzip xz-utils software-properties-common \
-  cron supervisor ufw fail2ban openssl jq
+  cron supervisor ufw fail2ban openssl jq poppler-utils
 
 step "安装 Nginx（官方源，支持 http2 on）"
 if [ ! -f /etc/apt/sources.list.d/nginx.list ]; then

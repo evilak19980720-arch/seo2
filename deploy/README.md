@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 | 步骤 | 内容 |
 | --- | --- |
 | 系统 | 时区；内存小于 4G 时加 4G swap；基础软件 |
-| 软件 | Nginx（nginx.org 官方源）、PHP 8.5 + 扩展（ondrej PPA）、MySQL 8、Redis、Composer、Supervisor |
+| 软件 | Nginx（nginx.org 官方源）、PHP 8.5 + 扩展（ondrej PPA）、MySQL 8、Redis、Composer、Supervisor、poppler-utils（读取上传的 PDF 品牌资料） |
 | 配置 | PHP（内存、上传、opcache、FPM 进程数按内存计算）；MySQL 与 Redis 只监听本机并设密码 |
 | 代码 | 克隆到 `/var/www/site-network`，`composer install`，生成 `APP_KEY` |
 | 验收工具 | Node 22、Lighthouse、Chrome 与 chrome-headless-shell（`/opt/chrome`） |
@@ -59,7 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 | 命令 | 作用 |
 | --- | --- |
 | `sitectl status` | 服务、队列进程、待处理与失败任务、磁盘内存、版本 |
-| `sudo sitectl update` | 升级到最新代码：先备份数据库，维护模式下更新依赖、迁移、刷新缓存与 Nginx 配置，最后平滑重启队列 |
+| `sudo sitectl update` | 升级到最新代码：先备份数据库，维护模式下更新依赖（含新版本需要的系统软件）、迁移、刷新缓存与 Nginx 配置，最后平滑重启队列 |
 | `sudo sitectl update --force` | 代码没变也重新部署一遍 |
 | `sudo sitectl restart` | 重启全部服务；`sitectl restart queue` 只重启队列 |
 | `sitectl logs` | 跟踪应用日志；`logs queue` 队列，`logs nginx`，`logs php`，`logs install` 安装日志 |

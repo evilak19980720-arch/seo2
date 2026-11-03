@@ -15,6 +15,8 @@ class InstallCommandTest extends TestCase
         $nginx = Artisan::output();
         $this->assertStringContainsString('server_name painel.example.com;', $nginx);
         $this->assertStringContainsString('fastcgi_pass unix:/run/php/php8.5-fpm.sock;', $nginx);
+        // AI image tests and reference reading run longer than Nginx's default 60 s.
+        $this->assertStringContainsString('fastcgi_read_timeout 300s;', $nginx);
         // Nginx rejects an unquoted regex containing {n}.
         $this->assertStringContainsString('location ~ "^/(_t|x[0-9a-f]{6})/ad$"', $nginx);
         $this->assertStringNotContainsString('listen 443 ssl;', $nginx, 'no admin HTTPS until the domain has a certificate');

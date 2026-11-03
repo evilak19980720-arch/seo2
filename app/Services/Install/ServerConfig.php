@@ -43,6 +43,8 @@ server {
         fastcgi_pass {$php};
         fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
         include fastcgi_params;
+        # AI and image tests, reference reading and screenshots can take minutes (PHP max_execution_time is 300).
+        fastcgi_read_timeout 300s;
     }
 }
 
