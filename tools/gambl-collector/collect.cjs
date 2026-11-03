@@ -11,21 +11,29 @@
  *
  * Usage:
  *   npm i playwright-core sharp        (once, in this folder)
- *   node collect.cjs [--limit 30] [--out library-new.json] [--delay 10] URL [URL ...]
+ *   node collect.cjs [--limit 30] [--max 3000] [--split 100] [--skip old.json ...] [--out library-new.json] URL [URL ...]
+ *
+ *   --limit N   games per list (default 30; a list page shows at most 100, the rest needs the site's /api/, which
+ *               robots.txt forbids)
+ *   --max N     stop after N new games in total
+ *   --split N   N games per output file (default 100), so each file stays small enough to upload
+ *   --skip F    games already collected: a library JSON (.json or .json.gz) or a text file with one title per
+ *               line; repeatable. Games whose title matches are not opened at all.
  *
  * Each URL is a gambl.com list page:
  *   /zh/soft/{provider}/{type}   e.g. /zh/soft/pragmatic-play/slots, /zh/soft/ka-gaming/roulettes
  *                                → the first --limit games of that list, in the site's default (popularity) order
  *   /zh/soft/{provider}          e.g. /zh/soft/jdb-gaming
  *                                → the first --limit games over that provider's type lists, biggest list first
+ *   /zh/soft                     → every provider in the site's own order, each like /zh/soft/{provider}
  *
  * Output (same shape as library.json): { source, providers: [{name, slug, games, founded, website, owner, logo}],
  *   games: [{title, provider, type, themes, features, reels, rows, lines, rtp, release_year, plays, description,
  *   cover, screenshots}] } with pictures embedded as data URIs. Screenshots are re-encoded to JPEG q82, at most
  *   1280 px wide; covers and logos over 500 KB get the same treatment at 800 px, so the file stays importable.
  *
- * Resume-safe: progress is written to {out}.progress.json after every game; run the same command again after an
- * interruption and finished games are skipped.
+ * Resume-safe: each finished game is appended to {out}.games.ndjson; run the same command again after an
+ * interruption and finished games are skipped. Output: {out without .json}-001.json, -002.json, …
  */
 const fs = require('fs');
 const os = require('os');
@@ -38,15 +46,32 @@ try { sharp = require('sharp'); } catch { console.warn('没有 sharp：图片按
 
 // ---- arguments ----
 const args = process.argv.slice(2);
-const opt = { limit: 30, delay: 10, out: `library-${new Date().toISOString().slice(0, 10)}.json` };
+const opt = { limit: 30, max: Infinity, split: 100, delay: 10, skip: [], out: `library-${new Date().toISOString().slice(0, 10)}.json` };
 const urls = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--limit') opt.limit = Math.max(1, parseInt(args[++i], 10) || 30);
+  else if (args[i] === '--max') opt.max = Math.max(1, parseInt(args[++i], 10) || Infinity);
+  else if (args[i] === '--split') opt.split = Math.max(10, parseInt(args[++i], 10) || 100);
   else if (args[i] === '--delay') opt.delay = Math.max(10, parseFloat(args[++i]) || 10);
+  else if (args[i] === '--skip') opt.skip.push(args[++i]);
   else if (args[i] === '--out') opt.out = args[++i];
   else urls.push(args[i]);
 }
-if (!urls.length) { console.error('用法：node collect.cjs [--limit 30] [--out file.json] URL [URL ...]'); process.exit(1); }
+if (!urls.length) { console.error('用法：node collect.cjs [--limit 30] [--max 3000] [--split 100] [--skip 旧文件.json] [--out file.json] URL [URL ...]'); process.exit(1); }
+
+// Same idea as LibraryGame::keyFor on the server: letters and digits only, no accents, lower case.
+const keyFor = (title) => String(title || '').replace(/[™®©]/g, '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const known = new Set();
+for (const file of opt.skip) {
+  try {
+    let text = fs.readFileSync(file);
+    if (file.endsWith('.gz')) text = require('zlib').gunzipSync(text);
+    text = text.toString('utf8');
+    const titles = file.endsWith('.txt') ? text.split(/\r?\n/) : (JSON.parse(text).games || []).map((g) => g.title);
+    titles.forEach((t) => keyFor(t) && known.add(keyFor(t)));
+    console.log(`跳过名单：${file}（累计 ${known.size} 款）`);
+  } catch (e) { console.warn('读不到跳过名单：', file, e.message); }
+}
 
 const BASE = 'https://www.gambl.com';
 const FORBIDDEN = /^\/(?:[a-z]{2}\/)?(?:api|go|search)(?:\/|$)/;
@@ -56,10 +81,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clean = (s) => String(s || '').replace(/[™®©]/g, '').replace(/\s+/g, ' ').trim();
 const split = (s) => clean(s).split(/[,，、]/).map((x) => x.trim()).filter(Boolean);
 
-// ---- progress ----
-const progressFile = opt.out + '.progress.json';
-const state = fs.existsSync(progressFile) ? JSON.parse(fs.readFileSync(progressFile, 'utf8')) : { providers: {}, games: {} };
-const save = () => fs.writeFileSync(progressFile, JSON.stringify(state));
+// ---- progress: providers in a small JSON, games one per line (large runs hold thousands) ----
+const stem = opt.out.replace(/\.json$/i, '');
+const progressFile = stem + '.providers.json';
+const gamesFile = stem + '.games.ndjson';
+const state = { providers: fs.existsSync(progressFile) ? JSON.parse(fs.readFileSync(progressFile, 'utf8')) : {}, games: new Set() };
+if (fs.existsSync(gamesFile)) {
+  for (const line of fs.readFileSync(gamesFile, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    try { const g = JSON.parse(line); state.games.add(g._href); known.add(keyFor(g.title)); } catch {}
+  }
+}
+const save = () => fs.writeFileSync(progressFile, JSON.stringify(state.providers));
+const keep = (href, g) => { fs.appendFileSync(gamesFile, JSON.stringify({ _href: href, ...g }) + '\n'); state.games.add(href); known.add(keyFor(g.title)); };
 
 let lastLoad = 0;
 async function open(page, url) {
@@ -182,33 +216,49 @@ async function game(page, context, card) {
   const context = await chromium.launchPersistentContext(profile, { channel: 'chrome', headless: false, viewport: { width: 1366, height: 900 }, locale: 'zh-CN' });
   const page = context.pages()[0] || (await context.newPage());
   const failed = [];
+  let added = 0;
   try {
+    // /zh/soft expands into every provider, in the site's own order.
+    const targets = [];
     for (const url of urls) {
+      if (/\/soft\/?$/.test(new URL(url, BASE).pathname)) {
+        await open(page, '/zh/soft');
+        const slugs = await page.$$eval('a[href*="/soft/"]', (as) => as.map((a) => (a.getAttribute('href').match(/\/soft\/([^/?#]+)\/?$/) || [])[1]).filter(Boolean));
+        [...new Set(slugs)].forEach((slug) => targets.push(`/zh/soft/${slug}`));
+      } else targets.push(url);
+    }
+    const seenLists = new Set();
+    for (const url of targets) {
+      if (added >= opt.max) break;
       const m = new URL(url, BASE).pathname.match(/\/soft\/([^/]+)(?:\/([^/]+))?\/?$/);
-      if (!m) { console.warn('跳过（不是 /soft/厂商 或 /soft/厂商/类型 页面）：', url); continue; }
+      if (!m) { console.warn('跳过（不是 /soft、/soft/厂商 或 /soft/厂商/类型 页面）：', url); continue; }
       const slug = m[1];
-      const prov = await provider(page, context, slug);
-      const lists = m[2] ? [`/zh/soft/${slug}/${m[2]}`] : prov.types.length ? prov.types : [`/zh/soft/${slug}`];
-      console.log(`${prov.name}：从 ${lists.join(', ')} 取前 ${opt.limit} 款`);
+      let prov;
+      try { prov = await provider(page, context, slug); } catch (e) { failed.push(url); console.warn('厂商页失败：', url, e.message); continue; }
+      const lists = (m[2] ? [`/zh/soft/${slug}/${m[2]}`] : prov.types.length ? prov.types : [`/zh/soft/${slug}`]).filter((l) => !seenLists.has(l));
+      console.log(`${prov.name}：从 ${lists.join(', ') || '（已采过的列表）'} 取前 ${opt.limit} 款新游戏`);
       const picked = [];
       for (const list of lists) {
         if (picked.length >= opt.limit) break;
-        await open(page, list);
+        seenLists.add(list);
+        try { await open(page, list); } catch (e) { failed.push(list); continue; }
         for (const c of await cards(page)) {
           if (picked.length >= opt.limit) break;
-          if (!picked.some((x) => x.href === c.href)) picked.push(c);
+          // Already collected (this run, an earlier run or a --skip file): not even opened.
+          if (state.games.has(c.href) || known.has(keyFor(c.title)) || picked.some((x) => x.href === c.href)) continue;
+          picked.push(c);
         }
       }
       let n = 0;
       for (const card of picked) {
+        if (added >= opt.max) break;
         n++;
-        if (state.games[card.href]) { console.log(`  [${n}/${picked.length}] 已有，跳过：${card.title.trim()}`); continue; }
         try {
           const g = await game(page, context, card);
           if (!g.provider) g.provider = prov.name;
-          state.games[card.href] = g;
-          save();
-          console.log(`  [${n}/${picked.length}] ${g.title}  RTP ${g.rtp || '-'}  截图 ${g.screenshots.length}`);
+          keep(card.href, g);
+          added++;
+          console.log(`  [${n}/${picked.length}] 共 ${state.games.size}  ${g.title}  RTP ${g.rtp || '-'}  截图 ${g.screenshots.length}`);
         } catch (e) {
           failed.push(card.href);
           console.warn(`  [${n}/${picked.length}] 失败：${card.href}  ${e.message}`);
@@ -219,11 +269,22 @@ async function game(page, context, card) {
     await context.close().catch(() => {});
     fs.rmSync(profile, { recursive: true, force: true });
   }
+
+  // Output in parts of --split games, each with the providers of its games.
   const providers = Object.values(state.providers).map(({ types, ...p }) => p);
-  const games = Object.values(state.games);
-  fs.writeFileSync(opt.out, JSON.stringify({ source: 'gambl.com', providers, games }));
-  const mb = (fs.statSync(opt.out).size / 1048576).toFixed(1);
-  console.log(`\n完成：${opt.out}（${mb} MB），厂商 ${providers.length} 家，游戏 ${games.length} 款，有 RTP ${games.filter((g) => g.rtp).length}，有封面 ${games.filter((g) => g.cover).length}，有截图 ${games.filter((g) => g.screenshots.length).length}`);
+  const lines = fs.existsSync(gamesFile) ? fs.readFileSync(gamesFile, 'utf8').split('\n').filter((l) => l.trim()) : [];
+  let part = 0;
+  let total = 0;
+  const files = [];
+  for (let i = 0; i < lines.length; i += opt.split) {
+    const games = lines.slice(i, i + opt.split).map((l) => { const { _href, ...g } = JSON.parse(l); return g; });
+    const names = new Set(games.map((g) => g.provider));
+    const file = `${stem}-${String(++part).padStart(3, '0')}.json`;
+    fs.writeFileSync(file, JSON.stringify({ source: 'gambl.com', providers: providers.filter((p) => names.has(p.name)), games }));
+    files.push(`${path.basename(file)}（${games.length} 款，${(fs.statSync(file).size / 1048576).toFixed(1)} MB）`);
+    total += games.length;
+  }
+  console.log(`\n完成：本次新采 ${added} 款，累计 ${total} 款，厂商 ${providers.length} 家，分成 ${files.length} 个文件：\n  ${files.join('\n  ')}`);
   if (failed.length) console.log('失败的页面（再运行一次同样的命令会重试）：\n' + failed.join('\n'));
-  console.log('导入：后台 游戏库 › 上传 JSON 导入，或服务器上 php artisan games:import ' + path.basename(opt.out));
+  console.log('导入：后台 游戏库 › 上传 JSON 导入（逐个文件），或服务器上 php artisan games:import 文件名');
 })().catch((e) => { console.error(e); process.exit(1); });
