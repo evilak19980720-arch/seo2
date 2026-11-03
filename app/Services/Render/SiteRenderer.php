@@ -39,6 +39,8 @@ class SiteRenderer
         // Thin pages stay reachable by URL but are not promoted in menus.
         $this->ctx->hidden = $this->ctx->pages->filter(fn (Page $p) => $this->isNoindex($p))->keys()
             ->when(! $this->blogIsIndexable(), fn ($c) => $c->push('blog'))->values()->all();
+        // Of those, the ones that have copy (only marked noindex for being thin or close to another page).
+        $this->ctx->thin = $this->ctx->pages->filter(fn (Page $p) => $p->noindex)->keys()->values()->all();
     }
 
     /** Listing pages need a few posts before they are worth indexing. */

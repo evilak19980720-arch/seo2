@@ -11,6 +11,7 @@ use App\Services\Render\SchemaValidator;
 use App\Services\Render\SeoHead;
 use App\Services\Render\SiteRenderer;
 use App\Services\Render\StaticSiteBuilder;
+use App\Services\Render\ThemeContext;
 use App\Services\Sites\SiteGenerator;
 use App\Services\Stats\SearchConsoleSync;
 use App\Services\Theme\DesignConfigValidator;
@@ -266,8 +267,16 @@ class SeoOptimizationTest extends TestCase
         $this->assertCount(3, $calls, 'a thin page is retried twice with feedback');
         $this->assertStringContainsString('feedback', (string) $calls->last()[0]->body());
 
-        $html = (new SiteRenderer($site->fresh(), $this->tmp))->renderPage($site->pages()->where('type', 'home')->first());
-        $this->assertStringNotContainsString('href="/sobre-o-jogo/"', substr($html, 0, strpos($html, '<main')), 'noindexed pages are not in the menu');
+        $renderer = new SiteRenderer($site->fresh(), $this->tmp);
+        $html = $renderer->renderPage($site->pages()->where('type', 'home')->first());
+        $header = substr($html, 0, strpos($html, '<main'));
+        $visible = collect($renderer->ctx->design['menu'] ?? [])->diff($renderer->ctx->hidden)->count();
+        if ($visible >= ThemeContext::MIN_MENU) {
+            $this->assertStringNotContainsString('href="/sobre-o-jogo/"', $header, 'noindexed pages are not in the menu');
+        } else {
+            // A menu that would be left with fewer than four entries keeps its thin pages (hi79bet.top had one entry).
+            $this->assertStringContainsString('href="/sobre-o-jogo/"', $header, 'a short menu keeps its thin pages');
+        }
     }
 
     public function test_home_heading_drops_seasonal_headlines_and_unbacked_claims(): void

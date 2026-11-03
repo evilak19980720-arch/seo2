@@ -40,6 +40,12 @@ class ThemeContext
     /** Page types left out of menus (thin or noindexed pages), and "blog" while it has too few posts. */
     public array $hidden = [];
 
+    /** Hidden pages that have copy: noindex only for being thin or too close to another page. */
+    public array $thin = [];
+
+    /** A main menu shorter than this keeps its not-yet-indexed pages rather than look broken. */
+    public const MIN_MENU = 4;
+
     /** Path of the page being rendered, so links and CTAs never point to it. */
     public string $currentPath = '';
 
@@ -193,9 +199,15 @@ class ThemeContext
      */
     public function navLinks(bool $all = false): array
     {
-        $available = collect(array_keys($this->site->typeConfig()['pages']))
+        $listed = collect(array_keys($this->site->typeConfig()['pages']))
             ->reject(fn ($type) => $type === 'home' || in_array($type, $this->legalTypes(), true) || ! $this->pages->has($type))
-            ->push('blog')->reject(fn ($type) => in_array($type, $this->hidden, true))->values();
+            ->push('blog')->values();
+        // Pages left out of search (thin or empty for now) stay out of the menu, except when that would leave a
+        // menu too short to look like a real site: then pages that do have copy (thin, not empty) stay in it.
+        $available = $listed->reject(fn ($type) => in_array($type, $this->hidden, true))->values();
+        if (collect($this->design['menu'] ?? [])->intersect($available)->count() < self::MIN_MENU) {
+            $available = $listed->reject(fn ($type) => in_array($type, $this->hidden, true) && ! in_array($type, $this->thin, true))->values();
+        }
         $menu = collect($this->design['menu'] ?? [])->intersect($available)->values();
         // Articles are the site's fresh content: once the blog is listed, the main menu links to it.
         if ($menu->isNotEmpty() && $available->contains('blog') && ! $menu->contains('blog') && ! collect($this->design['navigation']['submenu'] ?? [])->flatten()->contains('blog')) {

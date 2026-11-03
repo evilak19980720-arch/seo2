@@ -142,7 +142,26 @@ class ThemeAndContentTest extends TestCase
         $this->assertMatchesRegularExpression('/--c-muted:(#[0-9a-f]{6})/', $css);
         preg_match('/--c-muted:(#[0-9a-f]{6});--c-bg:(#[0-9a-f]{6})/', $css, $m);
         $this->assertGreaterThanOrEqual(4.5, Color::contrast($m[1], $m[2]));
-        $this->assertStringContainsString('.x{background:linear-gradient(transparent,#000)}', $css, 'see-through gradients stay unknown');
+        $this->assertStringNotContainsString('.x{background:linear-gradient(transparent,#000)}', $css, 'see-through gradients are read over the page background');
+        $this->assertSame('.x{background:linear-gradient(transparent,#000)}', CustomCssValidator::themeSafe('.x{background:linear-gradient(transparent,#000)}', ['text' => '#111111']), 'without a page background they stay unknown');
+    }
+
+    public function test_ai_see_through_gradient_footer_gets_readable_text(): void
+    {
+        // hi79bet.top: purple footer tokens with dark text, the AI laid a see-through navy gradient over it.
+        $colors = ['primary' => '#30b0f0', 'on_primary' => '#111111', 'secondary' => '#8b5cf6', 'on_secondary' => '#111111', 'background' => '#0b1020', 'surface' => '#141a2e', 'text' => '#e6e9f2', 'muted' => '#aab3c5', 'link' => '#30b0f0'];
+        $css = CustomCssValidator::themeSafe('.footer{background:linear-gradient(rgba(11,16,32,.4),rgba(11,16,32,.95));border-top:1px solid rgba(48,176,240,.2)}', $colors);
+
+        preg_match('/\.footer\{[^}]*;color:(#[0-9a-f]{6})/', $css, $m);
+        $this->assertNotEmpty($m, $css);
+        $this->assertGreaterThanOrEqual(7, Color::contrast($m[1], '#0b1020'));
+        $this->assertStringContainsString('--c-text:'.$m[1], $css);
+        $this->assertStringContainsString('background-color:#0b1020', $css, 'the page colour stays under the see-through gradient');
+
+        // Light page: a see-through dark gradient goes from light to dark; the text suits its worst stop.
+        $css = CustomCssValidator::themeSafe('.band{background:linear-gradient(rgba(0,0,0,.1),rgba(0,0,0,.9));color:#333}', ['background' => '#ffffff', 'text' => '#111111']);
+        preg_match('/\.band\{[^}]*;color:(#[0-9a-f]{6})/', $css, $m);
+        $this->assertContains($m[1], ['#ffffff', '#111111']);
     }
 
     public function test_ai_gradient_background_keeps_a_solid_colour_under_it(): void
