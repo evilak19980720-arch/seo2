@@ -51,8 +51,9 @@ class AiManager
     {
         $results = [];
         $provider = count($varsList) > 1 ? $this->candidates(AiPurpose::forCall($type->value))->first() : null;
-        $poolable = $provider && in_array($provider->driver, ['openai', 'azure'], true)
-            && ($provider->options['api'] ?? null) !== 'responses' && ! str_contains(strtolower((string) $provider->model), 'codex');
+        $poolable = $provider && in_array($provider->driver, ['openai', 'azure'], true);
+        // Codex and other newer OpenAI models answer on the Responses API; they are sent at the same time too.
+        $responsesApi = $provider && (($provider->options['api'] ?? null) === 'responses' || str_contains(strtolower((string) $provider->model), 'codex'));
         if ($poolable) {
             $built = [];
             foreach ($varsList as $key => $vars) {
@@ -63,14 +64,30 @@ class AiManager
                 }
             }
             foreach (array_chunk($built, max(1, (int) $provider->max_concurrency), true) as $chunk) {
-                $responses = Http::pool(fn (Pool $pool) => collect($chunk)->map(function ($b, $key) use ($pool, $provider, $json) {
+                $responses = Http::pool(fn (Pool $pool) => collect($chunk)->map(function ($b, $key) use ($pool, $provider, $json, $responsesApi) {
+                    $request = $this->configure($pool->as((string) $key), $provider)->timeout(300);
+                    if ($responsesApi) {
+                        return $request->post('/responses', self::responsesPayload($provider, $b[1], [], $json));
+                    }
                     $payload = ['model' => $provider->model, 'messages' => $b[1], 'max_tokens' => 16000] + ($json ? ['response_format' => ['type' => 'json_object']] : []);
 
-                    return $this->configure($pool->as((string) $key), $provider)->post('/chat/completions', $payload);
+                    return $request->post('/chat/completions', $payload);
                 })->all());
                 foreach ($chunk as $key => [$prompt]) {
                     $res = $responses[(string) $key] ?? null;
-                    $text = $res instanceof Response && $res->successful() ? $res->json('choices.0.message.content') : null;
+                    if (! $res instanceof Response || ! $res->successful()) {
+                        continue;
+                    }
+                    if ($responsesApi) {
+                        $answer = self::responsesAnswer((array) $res->json());
+                        if ($answer->text !== '') {
+                            $this->log($provider, $site, $type->value, $answer->inputTokens, $answer->outputTokens);
+                            $results[$key] = new AiResponse($answer->text, $answer->inputTokens, $answer->outputTokens, $prompt->id, $answer->truncated);
+                        }
+
+                        continue;
+                    }
+                    $text = $res->json('choices.0.message.content');
                     if (is_string($text) && $text !== '') {
                         $in = (int) $res->json('usage.prompt_tokens', 0);
                         $out = (int) $res->json('usage.completion_tokens', 0);
@@ -569,6 +586,18 @@ class AiManager
     /** OpenAI Responses API (/responses): instructions + input, text output items. */
     protected function callResponses(AiProvider $provider, array $messages, array $images, bool $json): AiResponse
     {
+        $payload = self::responsesPayload($provider, $messages, $images, $json);
+        $response = $this->http($provider)->timeout(300)->post('/responses', $payload);
+        if ($response->status() === 400) {
+            unset($payload['text'], $payload['max_output_tokens']);
+            $response = $this->http($provider)->timeout(300)->post('/responses', $payload);
+        }
+
+        return self::responsesAnswer((array) $response->throw()->json());
+    }
+
+    protected static function responsesPayload(AiProvider $provider, array $messages, array $images, bool $json): array
+    {
         $instructions = collect($messages)->where('role', 'system')->pluck('content')->implode("\n\n");
         $input = collect($messages)->where('role', '!=', 'system')->values()->map(fn ($m) => ['role' => $m['role'], 'content' => [['type' => $m['role'] === 'assistant' ? 'output_text' : 'input_text', 'text' => $m['content']]]])->all();
         if ($images !== [] && $input !== []) {
@@ -576,20 +605,18 @@ class AiManager
                 $input[count($input) - 1]['content'][] = ['type' => 'input_image', 'image_url' => $url];
             }
         }
-        $payload = array_filter([
+
+        return array_filter([
             'model' => $provider->model,
             'instructions' => $instructions ?: null,
             'input' => $input,
             'max_output_tokens' => 16000,
             'text' => $json ? ['format' => ['type' => 'json_object']] : null,
         ]);
+    }
 
-        $response = $this->http($provider)->timeout(300)->post('/responses', $payload);
-        if ($response->status() === 400) {
-            unset($payload['text'], $payload['max_output_tokens']);
-            $response = $this->http($provider)->timeout(300)->post('/responses', $payload);
-        }
-        $res = $response->throw()->json();
+    protected static function responsesAnswer(array $res): AiResponse
+    {
         $text = collect($res['output'] ?? [])->where('type', 'message')->flatMap(fn ($item) => $item['content'] ?? [])
             ->where('type', 'output_text')->pluck('text')->implode('');
 

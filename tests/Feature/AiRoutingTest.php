@@ -135,6 +135,19 @@ class AiRoutingTest extends TestCase
             && $r['instructions'] === 'be brief' && $r['input'][0]['content'][0]['text'] === 'hi');
     }
 
+    public function test_codex_batches_are_sent_together_on_the_responses_api(): void
+    {
+        $this->fakeChat();
+        $this->route(['site' => ['primary' => $this->openai->id, 'primary_model' => 'gpt-5-codex']]);
+
+        $answers = app(AiManager::class)->promptMany(PromptType::SiteMeta, ['a' => ['brand' => 'a', 'keywords' => 'k', 'facts' => ''], 'b' => ['brand' => 'b', 'keywords' => 'k', 'facts' => '']]);
+
+        $this->assertSame(['from' => 'responses'], $answers['a']->json());
+        $this->assertSame(['from' => 'responses'], $answers['b']->json());
+        Http::assertSentCount(2);
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/chat/completions'));
+    }
+
     public function test_images_use_the_image_route_and_its_backup(): void
     {
         $img = imagecreatetruecolor(4, 4);

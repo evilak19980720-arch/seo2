@@ -7,6 +7,7 @@ use App\Models\Entry;
 use App\Models\GoneUrl;
 use App\Models\Site;
 use App\Services\Ai\AiManager;
+use App\Services\Ai\AiResponse;
 use App\Services\Content\LanguageDetector;
 use App\Services\Content\SeoRules;
 use App\Services\Render\HtmlSanitizer;
@@ -471,30 +472,52 @@ class SiteDataGenerator
      */
     protected function writeSections(Site $site, Collection $entries, string $facts, array $pages, string $features): void
     {
-        $written = 0;
-        $thin = collect();
-        foreach ($entries->chunk(6) as $batch) {
-            [$done, $short] = $this->writeBatch($site, $batch, $facts, $pages, $features);
-            $written += $done;
-            $thin = $thin->merge($short);
-        }
-        $filled = 0;
-        foreach ($thin->chunk(6) as $batch) {
-            $before = $batch->mapWithKeys(fn ($e) => [$e->slug => SeoRules::wordCount((array) $e->sections)]);
-            [$done] = $this->writeBatch($site, $batch, $facts, $pages, $features, $before->all());
-            $filled += $done;
-        }
+        // All batches go out at the same time (up to the provider's concurrency limit), not one after another.
+        [$written, $thin] = $this->writeBatches($site, $entries->chunk(6)->all(), $facts, $pages, $features);
+        $batches = $thin->chunk(6)->all();
+        $before = $thin->mapWithKeys(fn ($e) => [$e->slug => SeoRules::wordCount((array) $e->sections)])->all();
+        [$filled] = $batches === [] ? [0] : $this->writeBatches($site, $batches, $facts, $pages, $features, $before);
         $this->notes[] = "详情页文案：{$written} 条".($thin->isNotEmpty() ? "，{$thin->count()} 条偏短已补写 {$filled} 条" : '');
     }
 
     /**
-     * One call for a batch. With $words (slug => words so far) the items are
+     * One call per batch, all sent together. With $words (slug => words so far) the items are
      * a second attempt: the feedback asks for full sections, and an answer
      * only replaces the first one when it is longer.
      *
+     * @param  array<int, Collection>  $batches
      * @return array{0: int, 1: Collection} items written, items still thin
      */
-    protected function writeBatch(Site $site, Collection $batch, string $facts, array $pages, string $features, ?array $words = null): array
+    protected function writeBatches(Site $site, array $batches, string $facts, array $pages, string $features, ?array $words = null): array
+    {
+        $vars = array_map(fn (Collection $batch) => $this->batchVars($site, $batch, $pages, $features, $words), $batches);
+        $answers = $vars === [] ? [] : $this->ai->promptMany(PromptType::EntryContent, $vars, $site);
+        $written = 0;
+        $thin = collect();
+        foreach ($batches as $i => $batch) {
+            $answer = $answers[$i] ?? null;
+            if (! $answer instanceof AiResponse) {
+                $thin = $thin->merge($words === null ? $batch : collect());
+
+                continue;
+            }
+            try {
+                $res = (array) ($answer->json()['items'] ?? []);
+            } catch (Throwable) {
+                $thin = $thin->merge($words === null ? $batch : collect());
+
+                continue;
+            }
+            [$done, $short] = $this->applyBatch($site, $batch, $res, $facts, $words);
+            $written += $done;
+            $thin = $thin->merge($short);
+        }
+
+        return [$written, $thin];
+    }
+
+    /** The prompt variables for one batch of entries. */
+    protected function batchVars(Site $site, Collection $batch, array $pages, string $features, ?array $words): array
     {
         $definitions = $site->typeConfig()['collections'] ?? [];
         $items = [];
@@ -514,16 +537,23 @@ class SiteDataGenerator
             ]);
             $reference .= self::mentions($pages, $entry->title);
         }
-        try {
-            $res = $this->ai->prompt(PromptType::EntryContent, [
-                'brand' => $site->brandProfile?->toPromptContext() ?? "Product: {$site->product_name}",
-                'reference' => Str::limit($reference, 8000) ?: 'none',
-                'items' => json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                'site_features' => $features,
-            ], $site)->json()['items'] ?? [];
-        } catch (Throwable) {
-            return [0, $words === null ? $batch : collect()];
-        }
+
+        return [
+            'brand' => $site->brandProfile?->toPromptContext() ?? "Product: {$site->product_name}",
+            'reference' => Str::limit($reference, 8000) ?: 'none',
+            'items' => json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'site_features' => $features,
+        ];
+    }
+
+    /**
+     * Saves one batch's answer.
+     *
+     * @return array{0: int, 1: Collection} items written, items still thin
+     */
+    protected function applyBatch(Site $site, Collection $batch, array $res, string $facts, ?array $words = null): array
+    {
+        $definitions = $site->typeConfig()['collections'] ?? [];
         $written = 0;
         $thin = collect();
         foreach ($batch as $entry) {

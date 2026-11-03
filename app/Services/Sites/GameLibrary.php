@@ -8,6 +8,7 @@ use App\Models\LibraryGame;
 use App\Models\LibraryProvider;
 use App\Models\Site;
 use App\Services\Ai\AiManager;
+use App\Services\Ai\AiResponse;
 use App\Services\Content\LanguageDetector;
 use App\Support\Media;
 use Illuminate\Support\Collection;
@@ -204,11 +205,14 @@ class GameLibrary
                 $todo[$entry->slug] = ['entry' => $entry, 'row' => $row, 'source' => $source];
             }
         }
-        foreach (array_chunk($todo, 25, true) as $chunk) {
+        // The chunks are translated at the same time, not one after another.
+        $chunks = array_chunk($todo, 25, true);
+        $answers = $chunks === [] ? [] : $this->ai->promptMany(PromptType::GameTranslate, array_map(fn ($chunk) => [
+            'games' => json_encode(array_map(fn ($t) => ['title' => $t['entry']->title] + $t['source'], $chunk), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ], $chunks), $site);
+        foreach ($chunks as $i => $chunk) {
             try {
-                $res = (array) $this->ai->prompt(PromptType::GameTranslate, [
-                    'games' => json_encode(array_map(fn ($t) => ['title' => $t['entry']->title] + $t['source'], $chunk), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                ], $site)->json();
+                $res = ($answers[$i] ?? null) instanceof AiResponse ? (array) $answers[$i]->json() : [];
             } catch (Throwable) {
                 $res = [];
             }
