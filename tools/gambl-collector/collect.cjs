@@ -102,16 +102,17 @@ async function picture(context, url, kind) {
 }
 
 // Game cards of a list page, in page order: link, title, retina cover.
-const cards = (page) => page.$$eval('.card[data-type="Game"]', (els) => els.map((el) => {
-  const a = el.querySelector('a.card__link[href*="/games/"]');
+// Provider pages use .card blocks, list pages .single__card-item ones; both carry data-type="Game".
+const cards = (page) => page.$$eval('[data-type="Game"]', (els) => els.map((el) => {
+  const a = el.querySelector('a[href*="/games/"]');
   const img = el.querySelector('img');
   const retina = ((img && (img.getAttribute('data-srcset') || img.getAttribute('srcset'))) || '').split(',').map((s) => s.trim().split(/\s+/)).find((p) => p[1] === '2x');
   return {
     href: a ? a.getAttribute('href') : null,
-    title: (el.querySelector('.card__title') || {}).textContent || (img && img.alt) || '',
+    title: (el.querySelector('.card__title, .single__card-link') || {}).textContent || (img && img.alt) || '',
     cover: retina ? retina[0] : img ? img.getAttribute('data-src') || img.getAttribute('src') : '',
   };
-}).filter((c) => c.href));
+}).filter((c) => c.href).filter((c, i, all) => all.findIndex((x) => x.href === c.href) === i));
 
 // The "label → value" rows of a detail page (game or provider).
 const props = (page) => page.$$eval('[data-mob-title]', (els) => Object.fromEntries(els.map((el) => [el.getAttribute('data-mob-title').trim(), el.textContent.replace(/\s+/g, ' ').trim()])));
