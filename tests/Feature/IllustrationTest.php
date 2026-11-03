@@ -60,7 +60,8 @@ class IllustrationTest extends TestCase
         Http::assertNotSent(fn ($r) => str_contains($r->url(), '/images/'));
         $this->assertStringNotContainsString('data-illustration', $article->body);
         $this->assertStringNotContainsString('media:articles/', $article->body);
-        $this->assertMatchesRegularExpression('#src="media:brand/(one|two)\.png"#', $article->body, 'placeholders take the brand pictures');
+        $this->assertStringNotContainsString('src="media:brand/one.png"', $article->body, 'brand pictures never go inside the text');
+        $this->assertStringNotContainsString('src="media:brand/two.png"', $article->body, 'brand pictures never go inside the text');
     }
 
     public function test_without_an_image_model_brand_pictures_or_nothing(): void

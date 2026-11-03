@@ -98,6 +98,22 @@ class ReferencePictureTest extends TestCase
         $this->assertSame($out, app(ArticlePipeline::class)->withPictures($site, $keyword, $out), 'an article with pictures is left alone');
     }
 
+    public function test_pictures_in_the_text_are_random_reference_pictures_only(): void
+    {
+        $site = $this->site(8);
+        Storage::disk('public')->put('brand/own.png', $this->png(99));
+        $site->brandProfile()->update(['media' => [['type' => 'image', 'path' => 'brand/own.png', 'alt' => 'Galaxy Run']]]);
+        $site = $site->fresh(['brandProfile']);
+        $keyword = Keyword::create(['site_id' => $site->id, 'keyword' => 'galaxy run', 'source' => 'ai']);
+        $html = '<p>Intro.</p>'.collect(range(1, 6))->map(fn ($i) => "<h2>Parte {$i}</h2><p>Texto {$i}.</p>")->implode('');
+
+        $runs = collect(range(1, 12))->map(fn () => app(ArticlePipeline::class)->withPictures($site, $keyword, $html));
+
+        $runs->each(fn ($out) => $this->assertStringNotContainsString('brand/own.png', $out, 'only reference pictures go inside the text'));
+        $runs->each(fn ($out) => $this->assertSame(3, substr_count($out, 'src="media:brand/ref-'.$site->id.'/')));
+        $this->assertGreaterThan(1, $runs->unique()->count(), 'each article draws its own random pictures');
+    }
+
     public function test_logos_banners_and_past_years_never_stand_in_and_matching_pictures_come_first(): void
     {
         Storage::fake('public');

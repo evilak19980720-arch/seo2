@@ -178,8 +178,8 @@ class ArticlePipeline
 
     /**
      * Replace the model's <figure data-illustration="…"> placeholders with a
-     * brand picture or a picture from the reference site, those that fit the
-     * topic first (never one twice in an article), else the placeholder is
+     * random picture collected from the reference site (never one twice in an
+     * article), else the placeholder is
      * dropped. Articles never get AI pictures: only the home page's first
      * screen does (user decision 2026-11-02).
      */
@@ -203,17 +203,32 @@ class ArticlePipeline
         }, $html) ?? $html;
     }
 
-    /** Brand pictures, then the reference site's pictures large enough for an article, each in random order. */
+    /**
+     * Pictures put inside an article's text: only pictures collected from the
+     * reference site (user decision 2026-11-03), drawn in a fresh random order
+     * for every article. Logos, text banners and pictures of a past offer are
+     * left out, and so is the article's own featured picture.
+     *
+     * @return Collection<int, string>
+     */
     protected function sparePictures(Site $site, ?string $featured = null, string $topic = ''): Collection
     {
-        // Never the article's own featured picture, which already shows above the text.
-        return $this->articlePictures($site, $topic)->reject(fn ($p) => $p === $featured)->values();
+        return $this->referencePictures($site)
+            ->filter(fn ($p) => $p['role'] === PictureRole::PHOTO && ! $p['expired'] && $p['path'] !== $featured)
+            ->pluck('path')->unique()->shuffle()->values();
+    }
+
+    /** @return Collection<int, array{path: string, words: string, role: string, expired: bool}> */
+    protected function referencePictures(Site $site): Collection
+    {
+        return ReferenceLibrary::pictures($site, self::ARTICLE_PICTURE_WIDTH)->map(fn ($p) => ['path' => $p['path'], 'words' => $p['words'] ?? (string) $p['alt'],
+            'role' => PictureRole::of($p['path'], ($p['source'] ?? '').' '.$p['alt'], $p['width'] ?: null, $p['height'] ?: null), 'expired' => PictureRole::expired(($p['source'] ?? '').' '.($p['words'] ?? ''))]);
     }
 
     /**
-     * Pictures an article may use: the ones whose words fit its topic first,
-     * then ordinary brand and reference pictures in random order. Logos, text
-     * banners and pictures of a past year only when their words fit.
+     * Pictures the featured image may be: the ones whose words fit its topic
+     * first, then ordinary brand and reference pictures in a fixed order.
+     * Logos, text banners and pictures of a past year only when their words fit.
      *
      * @return Collection<int, string>
      */
@@ -222,8 +237,7 @@ class ArticlePipeline
         $ignore = collect([$site->product_name, $site->name])->flatMap(fn ($n) => explode(' ', SeoRules::normalize((string) $n)))->filter()->all();
         $all = collect($site->brandProfile?->media ?? [])->where('type', 'image')->filter(fn ($m) => filled($m['path'] ?? null))
             ->map(fn ($m) => ['path' => $m['path'], 'words' => trim(($m['alt'] ?? '').' '.($m['caption'] ?? '')), 'role' => PictureRole::of($m['path'], $m['alt'] ?? null), 'expired' => false])
-            ->merge(ReferenceLibrary::pictures($site, self::ARTICLE_PICTURE_WIDTH)->map(fn ($p) => ['path' => $p['path'], 'words' => $p['words'] ?? (string) $p['alt'],
-                'role' => PictureRole::of($p['path'], ($p['source'] ?? '').' '.$p['alt'], $p['width'] ?: null, $p['height'] ?: null), 'expired' => PictureRole::expired(($p['source'] ?? '').' '.($p['words'] ?? ''))]))
+            ->merge($this->referencePictures($site))
             ->unique('path')->values();
         $scored = $all->map(fn ($p) => $p + ['score' => $topic !== '' ? PictureRole::match($topic, $p['words'], $ignore) : 0.0]);
         $fitting = $scored->filter(fn ($p) => $p['score'] >= 0.5 && ($p['role'] !== PictureRole::LOGO || $p['score'] >= 1.0))->sortByDesc('score');
@@ -237,7 +251,7 @@ class ArticlePipeline
 
     /**
      * An article left without any picture (no placeholders, no image model)
-     * gets random reference / brand pictures after some of its sections, one
+     * gets random reference-site pictures after some of its sections, one
      * every few sections, so long text is broken up like on a real site.
      */
     public function withPictures(Site $site, Keyword $keyword, string $html, ?string $featured = null): string
