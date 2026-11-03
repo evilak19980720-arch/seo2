@@ -7,7 +7,8 @@
 <title>{{ $head->title }}</title>
 @if ($head->description)<meta name="description" content="{{ $head->description }}">
 @endif
-<meta name="robots" content="{{ $head->noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large' }}">
+{{-- Every page is open to search engines (user 2026-11-03): no page ever carries a noindex tag. --}}
+<meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="canonical" href="{{ $head->canonical }}">
 <meta property="og:type" content="{{ $head->ogType }}">
 <meta property="og:site_name" content="{{ $site->name }}">

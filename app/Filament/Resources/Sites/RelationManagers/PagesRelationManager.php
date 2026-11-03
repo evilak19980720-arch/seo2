@@ -29,7 +29,7 @@ class PagesRelationManager extends RelationManager
                 ->rule('regex:/^[a-z0-9-]+(\/[a-z0-9-]+)?$/'),
             TextInput::make('meta_title')->label('SEO 标题')->maxLength(70),
             Textarea::make('meta_description')->label('SEO 描述')->rows(2)->maxLength(320),
-            Toggle::make('noindex')->label('noindex'),
+            Toggle::make('noindex')->label('不进菜单和站点地图')->helperText('页面本身仍允许搜索引擎收录，不会输出 noindex 标签'),
             CodeEditor::make('content')->label('区块文案 JSON')->language(Language::Json)->columnSpanFull()
                 ->formatStateUsing(fn ($state) => json_encode($state ?? [], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))
                 ->dehydrateStateUsing(fn ($state) => json_decode((string) $state, true) ?? []),
@@ -45,7 +45,7 @@ class PagesRelationManager extends RelationManager
                 TextColumn::make('title')->label('标题'),
                 TextColumn::make('slug')->label('URL')->formatStateUsing(fn ($state) => '/'.($state === '' ? '' : $state.'/'))
                     ->url(fn ($record) => $this->getOwnerRecord()->url($record->slug), shouldOpenInNewTab: true),
-                IconColumn::make('noindex')->label('noindex')->boolean(),
+                IconColumn::make('noindex')->label('不进菜单')->boolean(),
                 TextColumn::make('index_verdict')->label('索引')->badge()->placeholder('未检查'),
                 TextColumn::make('updated_at')->label('更新')->since(),
             ])

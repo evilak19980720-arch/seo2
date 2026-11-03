@@ -125,10 +125,10 @@ class ArticleResource extends Resource
                         ->visible(fn (Article $r) => in_array($r->status, [ArticleStatus::Queued, ArticleStatus::Blocked], true))
                         ->requiresConfirmation()->modalDescription('跳过每周发布上限立即发布。被拦截文章请先确认拦截原因已处理。')
                         ->action(fn (Article $r) => self::changeStatus($r, ArticleStatus::Published)),
-                    Action::make('noindex')->label('设为 noindex')->icon(Heroicon::OutlinedEyeSlash)
+                    Action::make('noindex')->label('移出列表和站点地图')->icon(Heroicon::OutlinedEyeSlash)
                         ->visible(fn (Article $r) => $r->status === ArticleStatus::Published)
                         ->action(fn (Article $r) => self::changeStatus($r, ArticleStatus::Noindex)),
-                    Action::make('index')->label('恢复索引')->icon(Heroicon::OutlinedEye)
+                    Action::make('index')->label('恢复到列表')->icon(Heroicon::OutlinedEye)
                         ->visible(fn (Article $r) => $r->status === ArticleStatus::Noindex)
                         ->action(fn (Article $r) => self::changeStatus($r, ArticleStatus::Published)),
                     Action::make('rewrite')->label('AI 改写')->icon(Heroicon::OutlinedSparkles)
@@ -145,7 +145,7 @@ class ArticleResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    BulkAction::make('bulkNoindex')->label('设为 noindex')->requiresConfirmation()
+                    BulkAction::make('bulkNoindex')->label('移出列表和站点地图')->requiresConfirmation()
                         ->action(fn (Collection $records) => $records->where('status', ArticleStatus::Published)->each(fn ($r) => self::changeStatus($r, ArticleStatus::Noindex))),
                     BulkAction::make('bulkDelete')->label('删除（410）')->color('danger')->requiresConfirmation()
                         ->action(fn (Collection $records) => $records->each(fn ($r) => self::changeStatus($r, ArticleStatus::Deleted))),

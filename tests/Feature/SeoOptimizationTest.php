@@ -144,10 +144,10 @@ class SeoOptimizationTest extends TestCase
         $dir = StaticSiteBuilder::dirFor($site);
 
         $blog = file_get_contents("{$dir}/blog/index.html");
-        $this->assertStringContainsString('content="noindex, follow"', $blog);
+        $this->assertStringNotContainsString('noindex', $blog, 'no page carries a noindex tag (user 2026-11-03)');
         $this->assertStringContainsString('Novidades, guias e dicas sobre Galaxy Run', $blog);
         $updates = file_get_contents("{$dir}/novidades/index.html");
-        $this->assertStringContainsString('content="noindex, follow"', $updates);
+        $this->assertStringNotContainsString('noindex', $updates);
 
         $home = file_get_contents("{$dir}/index.html");
         $this->assertStringNotContainsString('href="/blog/"', $home);
