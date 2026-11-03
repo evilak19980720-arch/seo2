@@ -8,7 +8,7 @@
 # 不填 ADMIN_DOMAIN 时后台先用 http://服务器IP/admin，之后用 sitectl domain <域名> 换成域名。
 #
 # 可选环境变量：
-#   ADMIN_DOMAIN  ADMIN_USER(admin)  CF_API_TOKEN  CF_ACCOUNT_ID  TIMEZONE(America/Sao_Paulo)
+#   ADMIN_DOMAIN  ADMIN_USER(admin)  CF_API_TOKEN  CF_ACCOUNT_ID  TIMEZONE(默认跟随系统)
 #   CF_ONLY=yes|no（80/443 只放行 Cloudflare；用 IP 时固定 no，用域名时默认 yes）  INSTALL_LIGHTHOUSE=yes|no（默认 yes）
 #   REPO  BRANCH  APP_DIR(/var/www/site-network)
 set -Eeuo pipefail
@@ -81,7 +81,12 @@ ask ADMIN_USER "后台登录账号（字母、数字、_ . -）" "admin"
 ask CF_API_TOKEN "Cloudflare API Token（可回车跳过，之后在后台填）"
 CF_ACCOUNT_ID=${CF_ACCOUNT_ID:-}
 if [ -n "$CF_API_TOKEN" ]; then ask CF_ACCOUNT_ID "Cloudflare Account ID（可回车跳过）"; fi
-ask TIMEZONE "系统时区" "America/Sao_Paulo"
+SYS_TZ=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+[ -n "$SYS_TZ" ] || SYS_TZ=$(cat /etc/timezone 2>/dev/null || true)
+[ -n "$SYS_TZ" ] || SYS_TZ=$(readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##' || true)
+SYS_TZ=${SYS_TZ:-UTC}
+ask TIMEZONE "系统时区（直接回车跟随系统，例如 Asia/Shanghai、America/Sao_Paulo）" "$SYS_TZ"
+[ -f "/usr/share/zoneinfo/$TIMEZONE" ] || [ ! -d /usr/share/zoneinfo ] || die "时区不存在：$TIMEZONE（格式如 Asia/Shanghai，可用 timedatectl list-timezones 查看）"
 if [ "$USE_IP" = yes ]; then
   CF_ONLY=no   # 直接用 IP 访问后台，不能只放行 Cloudflare
 else
