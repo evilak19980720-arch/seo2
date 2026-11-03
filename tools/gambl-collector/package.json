@@ -1,0 +1,7 @@
+{
+  "name": "gambl-collector",
+  "private": true,
+  "description": "Collects games from gambl.com into a game-library JSON for the admin import",
+  "scripts": { "collect": "node collect.cjs" },
+  "dependencies": { "playwright-core": "^1.48.2", "sharp": "^0.33.5" }
+}
