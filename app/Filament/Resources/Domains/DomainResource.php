@@ -6,7 +6,9 @@ use App\Filament\Concerns\EditableNavigation;
 use App\Filament\Resources\Domains\Pages\EditDomain;
 use App\Filament\Resources\Domains\Pages\ListDomains;
 use App\Filament\Resources\Domains\Pages\ManageDnsRecords;
+use App\Jobs\ImportRegistrarDomainsJob;
 use App\Models\Domain;
+use App\Models\DomainImport;
 use App\Models\RegistrarAccount;
 use App\Services\Domains\DomainSync;
 use App\Services\Integrations\Cloudflare;
@@ -40,6 +42,9 @@ use UnitEnum;
 
 class DomainResource extends Resource
 {
+    /** Above this many domains the modal takes them all without listing check boxes. */
+    public const LIST_LIMIT = 100;
+
     use EditableNavigation;
 
     protected static ?string $model = Domain::class;
@@ -179,10 +184,9 @@ class DomainResource extends Resource
         return collect($names)->reject(fn ($d) => isset($have[$d]))->sort()->mapWithKeys(fn ($d) => [$d => $d])->all();
     }
 
-    /** Changes when the account's key changes, so a fixed key is read again at once. */
     protected static function registrarCacheKey(RegistrarAccount $account): string
     {
-        return 'registrar-domains:'.$account->id.':'.md5($account->provider.json_encode($account->credentials));
+        return $account->domainListCacheKey();
     }
 
     /** @return array<int, string> active accounts, id => label */
@@ -203,7 +207,11 @@ class DomainResource extends Resource
                     ->live()
                     ->afterStateUpdated(fn ($state, Set $set) => $set('domains', array_keys(self::registrarDomains((int) $state))))
                     ->helperText(fn () => self::registrarAccounts() ? null : '还没有域名商账户，请先在「域名商账户」添加'),
-                CheckboxList::make('domains')->label('账户里的域名')
+                // A long list of check boxes makes the page crawl: by default every listed domain is taken without showing them.
+                Toggle::make('all')->label(fn (Get $get) => '接入账户里全部未生效的域名（'.count(self::registrarDomains((int) $get('account'))).' 个）')
+                    ->default(fn () => count(self::registrarDomains((int) array_key_first(self::registrarAccounts()))) > self::LIST_LIMIT)->live()
+                    ->helperText('关掉后可以逐个勾选。'),
+                CheckboxList::make('domains')->label('账户里的域名')->hidden(fn (Get $get) => (bool) $get('all'))
                     ->options(fn (Get $get) => self::registrarDomains((int) $get('account')))
                     ->default(fn () => array_keys(self::registrarDomains((int) array_key_first(self::registrarAccounts()))))
                     ->bulkToggleable()->searchable()->columns(2)
@@ -218,7 +226,8 @@ class DomainResource extends Resource
             ])
             ->action(function (array $data) {
                 $account = RegistrarAccount::find((int) ($data['account'] ?? 0));
-                $names = collect((array) ($data['domains'] ?? []))->merge(preg_split('/[\s,]+/', (string) ($data['more'] ?? ''), -1, PREG_SPLIT_NO_EMPTY))
+                $picked = ! empty($data['all']) ? array_keys(self::registrarDomains($account?->id)) : (array) ($data['domains'] ?? []);
+                $names = collect($picked)->merge(preg_split('/[\s,]+/', (string) ($data['more'] ?? ''), -1, PREG_SPLIT_NO_EMPTY))
                     ->map(fn ($n) => Domain::normalize($n))->unique()->values();
                 if (! $account || $names->isEmpty()) {
                     Notification::make()->warning()->title($account ? '没有选择域名' : '请选择域名商账户')->send();
@@ -229,31 +238,16 @@ class DomainResource extends Resource
             });
     }
 
-    /** @param  array<int, string>  $names */
+    /**
+     * The domains are connected in the background (thousands take a long time); the list page shows the progress.
+     *
+     * @param  array<int, string>  $names
+     */
     protected static function connect(RegistrarAccount $account, array $names, bool $provision): void
     {
-        $ok = [];
-        $failed = [];
-        $connected = collect();
-        foreach ($names as $name) {
-            try {
-                $res = app(DomainSync::class)->connectFromRegistrar($name, $account);
-                $ok[] = $name.($res['changed'] ? ' → NS 已改为 ' : ' （NS 已经是 ').implode(', ', (array) $res['domain']->name_servers).($res['changed'] ? '' : '）');
-                $connected->push($res['domain']);
-            } catch (Throwable $e) {
-                $failed[] = "{$name}：{$e->getMessage()}";
-            }
-        }
-        Cache::forget(self::registrarCacheKey($account));
-        if ($ok) {
-            Notification::make()->success()->title('已接入 '.count($ok).' 个')->body(implode("\n", $ok))->persistent()->send();
-        }
-        if ($failed) {
-            Notification::make()->danger()->title(count($failed).' 个失败')->body(implode("\n", $failed))->persistent()->send();
-        }
-        if ($provision && $connected->isNotEmpty()) {
-            self::provision($connected);
-        }
+        $import = DomainImport::create(['registrar_account_id' => $account->id, 'names' => array_values($names), 'provision' => $provision, 'total' => count($names), 'ok' => [], 'failed' => []]);
+        ImportRegistrarDomainsJob::dispatch($import);
+        Notification::make()->success()->title('已开始在后台接入 '.count($names).' 个域名')->body('进度显示在本页顶部，可以关掉页面，接入不会中断。')->send();
     }
 
     public static function addAction(): Action

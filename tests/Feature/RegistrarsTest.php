@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Domains\DomainResource;
 use App\Filament\Resources\Domains\Pages\ListDomains;
 use App\Filament\Resources\RegistrarAccounts\Pages\ManageRegistrarAccounts;
 use App\Models\Domain;
+use App\Models\DomainImport;
 use App\Models\RegistrarAccount;
 use App\Models\User;
 use App\Services\Integrations\IntegrationException;
@@ -174,5 +176,35 @@ class RegistrarsTest extends TestCase
 
         $this->assertSame(['dois.com', 'um.com'], Domain::where('registrar_account_id', $account->id)->orderBy('name')->pluck('name')->all());
         Http::assertSentCount(1 + 2 * 4 + 0); // list once (cached), then per domain: create zone, read NS, change NS, activation check
+        $import = DomainImport::sole();
+        $this->assertSame(['done', 2, 2, 2, []], [$import->status, $import->total, $import->done, count($import->ok), $import->failed], 'connected in the background with its progress saved');
+        $this->get('https://admin.test/admin/domains')->assertOk()->assertSee('2 / 2（100%）', false)->assertSee('已完成');
+    }
+
+    public function test_many_domains_are_taken_all_at_once_and_connected_in_runs(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+        Settings::setMany(['cloudflare_api_token' => 't', 'cloudflare_account_id' => 'acc']);
+        $names = collect(range(1, DomainResource::LIST_LIMIT + 5))->map(fn ($i) => "site{$i}.com");
+        Http::fake([
+            'api.porkbun.com/api/json/v3/domain/listAll' => Http::response(['status' => 'SUCCESS', 'domains' => $names->map(fn ($d) => ['domain' => $d])->all()]),
+            'api.porkbun.com/api/json/v3/domain/getNs/site7.com' => Http::response(['status' => 'ERROR', 'message' => 'Domain is locked'], 400),
+            'api.porkbun.com/api/json/v3/domain/getNs/*' => Http::response(['status' => 'SUCCESS', 'ns' => self::NS]),
+            'api.cloudflare.com/client/v4/zones' => fn (Request $r) => Http::response(['success' => true, 'result' => ['id' => 'z-'.$r['name'], 'name' => $r['name'], 'status' => 'pending', 'name_servers' => self::NS]]),
+            'api.cloudflare.com/*' => Http::response(['success' => true, 'result' => []]),
+        ]);
+        $account = RegistrarAccount::create(['provider' => 'porkbun', 'name' => 'Porkbun', 'credentials' => ['api_key' => 'pk', 'secret_key' => 'sk'], 'is_active' => true]);
+
+        Livewire::test(ListDomains::class)
+            ->mountAction('registrar')
+            ->assertSchemaStateSet(['all' => true], 'mountedActionSchema0')
+            ->set('mountedActions.0.data.provision', false)
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $import = DomainImport::sole();
+        $this->assertSame(['done', $names->count(), $names->count(), $names->count() - 1], [$import->status, $import->total, $import->done, count($import->ok)]);
+        $this->assertStringStartsWith('site7.com：', $import->failed[0]);
+        $this->get('https://admin.test/admin/domains')->assertOk()->assertSee('失败 1')->assertSee('查看失败的域名');
     }
 }

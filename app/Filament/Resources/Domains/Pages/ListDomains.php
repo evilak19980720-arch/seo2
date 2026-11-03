@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Domains\Pages;
 
 use App\Filament\Resources\Domains\DomainResource;
+use App\Filament\Resources\Domains\Widgets\DomainImportProgress;
 use Filament\Resources\Pages\ListRecords;
 
 class ListDomains extends ListRecords
@@ -16,5 +17,10 @@ class ListDomains extends ListRecords
             DomainResource::registrarAction(),
             DomainResource::addAction(),
         ];
+    }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [DomainImportProgress::class];
     }
 }
