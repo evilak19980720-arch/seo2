@@ -57,6 +57,10 @@ class SiteRenderer
     /** Stored noindex, or a page that is only an (almost) empty article list. */
     public function isNoindex(Page $page): bool
     {
+        // The home page is always indexed: a noindex there takes the whole site out of search.
+        if ($page->type === 'home') {
+            return false;
+        }
         if ($page->noindex) {
             return true;
         }

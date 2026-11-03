@@ -279,6 +279,22 @@ class SeoOptimizationTest extends TestCase
         }
     }
 
+    public function test_the_home_page_is_never_noindexed(): void
+    {
+        config(['platform.page_min_words' => 400]);
+        $this->fakeAi();
+        $site = $this->makeSite();
+        $generator = app(SiteGenerator::class);
+        $generator->generateDesign($site);
+        $generator->generatePages($site->fresh());
+        $home = $site->pages()->where('type', 'home')->first();
+
+        $this->assertFalse($home->noindex, 'a thin home page is retried but stays indexed');
+        $home->update(['noindex' => true]); // saved by an older version
+        $html = (new SiteRenderer($site->fresh(), $this->tmp))->renderPage($home->fresh());
+        $this->assertStringContainsString('<meta name="robots" content="index, follow', $html);
+    }
+
     public function test_home_heading_drops_seasonal_headlines_and_unbacked_claims(): void
     {
         AiProvider::create(['name' => 'fake', 'driver' => 'openai', 'base_url' => 'https://ai.test/v1', 'api_key' => 'k', 'model' => 'm', 'is_default' => true, 'is_active' => true]);

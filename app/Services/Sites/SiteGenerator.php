@@ -726,7 +726,8 @@ class SiteGenerator
                 'meta_title' => trim(strip_tags($metaTitle)),
                 'meta_description' => SeoHead::limit($metaDescription, 155),
                 'content' => $content,
-                'noindex' => isset($problems[$type]),
+                // The home page is never left out of search: that would take the whole site out (user 2026-11-03).
+                'noindex' => $type !== 'home' && isset($problems[$type]),
             ]);
         }
 
