@@ -262,6 +262,10 @@ class AiManager
             default => '',
         };
         $message = $e->response->json('error.message') ?? $e->response->json('0.error.message') ?? $e->response->json('message') ?? mb_substr($e->response->body(), 0, 200);
+        // The provider refuses the server's country or region (Gemini and OpenAI do so for some regions).
+        if (is_string($message) && preg_match('/location is not supported|unsupported_country|country,? region,? or territory not supported|not available in your (country|region)/i', $message)) {
+            $hint = '（服务器所在国家或地区不在这家服务商的开放范围内：换一家接口，或经 OpenRouter 等聚合接口调用同一个模型）';
+        }
 
         return trim('HTTP '.$status.$hint.' '.(is_string($message) ? $message : json_encode($message, JSON_UNESCAPED_UNICODE)));
     }
