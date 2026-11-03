@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Sites\Pages\CreateSite;
 use App\Filament\Resources\Sites\Pages\EditSite;
 use App\Filament\Resources\Sites\RelationManagers\EntriesRelationManager;
 use App\Filament\Resources\Sites\RelationManagers\ReferenceItemsRelationManager;
+use App\Models\Domain;
 use App\Models\GenerationTask;
 use App\Models\GoneUrl;
 use App\Models\LibraryGame;
@@ -433,6 +435,25 @@ class GameSiteTest extends TestCase
         // A launched site keeps a child page that still lists something.
         $site->update(['launched_at' => now()]);
         $this->assertContains('cluster', SiteStructure::fit($site, $config, $structure)['pages']['slot_types']);
+    }
+
+    public function test_a_site_has_one_name_that_is_also_its_product_name(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $domain = Domain::create(['name' => 'one-name.com.br', 'cf_zone_id' => 'z1', 'cf_status' => 'active']);
+
+        Livewire::actingAs($admin)->test(CreateSite::class)
+            ->assertDontSee('产品名')
+            ->fillForm(['site_type' => 'game', 'name' => 'Sorte Grande', 'domain_id' => $domain->id, 'locale' => 'pt-BR', 'target_country' => 'BR', 'generate_now' => false])
+            ->call('create')->assertHasNoFormErrors();
+
+        $site = Site::where('domain_id', $domain->id)->sole();
+        $this->assertSame(['Sorte Grande', 'Sorte Grande'], [$site->product_name, $site->brandProfile->product_name]);
+
+        Livewire::actingAs($admin)->test(EditSite::class, ['record' => $site->getRouteKey()])
+            ->fillForm(['name' => 'Sorte Maior'])->call('save')->assertHasNoFormErrors();
+        $site->refresh();
+        $this->assertSame(['Sorte Maior', 'Sorte Maior'], [$site->product_name, $site->brandProfile->product_name]);
     }
 
     public function test_admin_shows_site_data_for_game_sites(): void

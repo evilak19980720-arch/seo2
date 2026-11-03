@@ -40,6 +40,10 @@ class EditSite extends EditRecord
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        // The brand name is the product name too (the form has one name field).
+        if (filled($data['name'] ?? null)) {
+            $data['product_name'] = $data['name'];
+        }
         if (! empty($data['design_config'])) {
             $validator = new DesignConfigValidator;
             $data['design_config'] = $validator->validate($data['design_config'], $this->record->typeConfig());
@@ -75,6 +79,9 @@ class EditSite extends EditRecord
     protected function afterSave(): void
     {
         $site = $this->record;
+        if ($site->brandProfile && $site->brandProfile->product_name !== $site->product_name) {
+            $site->brandProfile->update(['product_name' => $site->product_name]);
+        }
 
         if ($site->wasChanged(['design_config', 'custom_css'])) {
             $version = (int) $site->designVersions()->max('version') + 1;

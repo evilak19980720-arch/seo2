@@ -68,7 +68,7 @@ class SiteResource extends Resource
             ->poll('15s')
             ->columns([
                 TextColumn::make('id')->label('ID')->sortable(),
-                TextColumn::make('name')->label('网站名称')->searchable()->description(fn (Site $r) => $r->product_name),
+                TextColumn::make('name')->label('品牌名称')->searchable(),
                 TextColumn::make('domain.name')->label('域名')->searchable()
                     ->url(fn (Site $r) => $r->baseUrl(), shouldOpenInNewTab: true),
                 TextColumn::make('site_type')->label('站点类型')->formatStateUsing(fn ($state) => config("site_types.{$state}.label", $state)),

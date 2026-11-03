@@ -54,8 +54,9 @@ class SiteForm
                 Select::make('site_type')->label('站点类型')->required()->native(false)->default('game')
                     ->options(collect(config('site_types'))->map(fn ($t) => $t['label']))
                     ->disabledOn('edit')->helperText('决定页面组合；「游戏品牌站」从 16 个栏目里为每个站随机组合页面和板块。创建后不可修改'),
-                TextInput::make('product_name')->label('产品名（品牌词）')->required()->maxLength(120),
-                TextInput::make('name')->label('网站名称')->required()->maxLength(120),
+                // One name only (user 2026-11-03): the brand name is also the product name the content is written about.
+                TextInput::make('name')->label('品牌名称')->required()->maxLength(120)
+                    ->helperText('网站名称和文案里的品牌词都用它'),
                 Select::make('domain_id')->label('根域名')->required()->searchable()->native(false)
                     ->options(fn (?Site $record) => Domain::query()
                         ->where(fn ($q) => $q->available()->when($record, fn ($q) => $q->orWhere('id', $record->domain_id)))
@@ -84,7 +85,7 @@ class SiteForm
             ]),
             Section::make('标题与描述')->schema([
                 TextInput::make('title')->label('首页标题')->maxLength(70)
-                    ->helperText(fn (?string $state) => '约 60 字符，必须包含产品名；当前 '.mb_strlen((string) $state).' 字符')->live(onBlur: true)
+                    ->helperText(fn (?string $state) => '约 60 字符，必须包含品牌名称；当前 '.mb_strlen((string) $state).' 字符')->live(onBlur: true)
                     ->suffixAction(self::aiMetaAction()),
                 Textarea::make('description')->label('首页描述')->rows(2)->maxLength(320)
                     ->helperText(fn (?string $state) => '约 155 字符；当前 '.mb_strlen((string) $state).' 字符')->live(onBlur: true),
@@ -102,10 +103,7 @@ class SiteForm
         return [
             Group::make()->relationship('brandProfile')->schema([
                 Text::make(fn (?BrandProfile $record) => '资料完整度：'.($record?->completeness ?? 0).'% · 低于 60% 只生成核心页面，不开启自动文章')->columnSpanFull(),
-                Grid::make(2)->schema([
-                    TextInput::make('product_name')->label('产品名')->required(),
-                    TextInput::make('tagline')->label('一句话介绍')->maxLength(200)->helperText('可留空：生成时由 AI 从参考网站提取'),
-                ]),
+                TextInput::make('tagline')->label('一句话介绍')->maxLength(200)->helperText('可留空：生成时由 AI 从参考网站提取'),
                 Textarea::make('description')->label('详细介绍')->rows(6)
                     ->helperText('AI 写作的事实依据。留空或少于 200 字时，生成网站会由 AI 读取参考网站首页和内页自动补全；已填的内容不会被覆盖'),
             ]),
