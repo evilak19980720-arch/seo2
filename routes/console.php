@@ -11,6 +11,7 @@ use App\Models\AnalyticsCache;
 use App\Models\ArticleTask;
 use App\Models\Domain;
 use App\Models\GenerationTask;
+use App\Models\LibraryGame;
 use App\Models\Site;
 use App\Services\Content\ArticlePipeline;
 use App\Services\Content\PublishScheduler;
@@ -23,6 +24,7 @@ use App\Services\Sites\SiteProvisioner;
 use App\Services\Stats\ContentHealth;
 use App\Services\Stats\CrawlerLogParser;
 use App\Services\Stats\SearchConsoleSync;
+use App\Support\Media;
 use App\Support\Settings;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -117,6 +119,26 @@ Artisan::command('domains:activate', function (DomainSync $sync, SiteProvisioner
         $this->line($line);
     }
 })->purpose('Check zones waiting for their name servers and finish setup once active');
+
+Artisan::command('games:pictures', function () {
+    $missing = 0;
+    $total = 0;
+    LibraryGame::query()->whereNotNull('image')->select(['id', 'title', 'image'])->chunkById(500, function ($games) use (&$missing, &$total) {
+        foreach ($games as $game) {
+            $total++;
+            if (! Media::exists($game->image)) {
+                $missing++;
+                if ($missing <= 10) {
+                    $this->line("缺图：{$game->title}（{$game->image}）");
+                }
+            }
+        }
+    });
+    $this->info("游戏库有封面记录 {$total} 款，其中 {$missing} 款的图片文件在这台服务器的存储里找不到");
+    if ($missing > 0) {
+        $this->line('补图：把含图片的采集文件（library.json、library-jili-small.json、batch 文件等）用 games:import 再导入一次，同一张图会落到同一路径；或配置与原服务器相同的 OSS。然后 sites:rebuild。');
+    }
+})->purpose('Check that the game library pictures exist in this server\'s storage');
 
 Artisan::command('games:localize {domain?}', function (GameLibrary $library, StaticSiteBuilder $builder, ?string $domain = null) {
     $sites = Site::with(['domain', 'brandProfile'])->whereHas('entries', fn ($q) => $q->where('collection', 'game'))

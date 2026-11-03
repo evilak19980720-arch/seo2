@@ -120,6 +120,22 @@ class MediaPublisher
         return $url;
     }
 
+    /** An AVIF file that holds a picture; an empty or broken one is deleted. */
+    protected static function validAvif(string $path): bool
+    {
+        clearstatcache(true, $path);
+        if (! is_file($path)) {
+            return false;
+        }
+        $head = (string) @file_get_contents($path, false, null, 0, 32);
+        if (filesize($path) > 100 && str_contains($head, 'ftyp')) {
+            return true;
+        }
+        @unlink($path);
+
+        return false;
+    }
+
     protected function convert(string $source, int $maxWidth): ?array
     {
         // Named per site: the same picture on two sites never has the same file name.
@@ -129,7 +145,7 @@ class MediaPublisher
         $avifPath = "{$this->siteDir}/media/{$name}.avif";
 
         if (is_file($webpPath) && ($size = @getimagesize($webpPath))) {
-            return ['src' => "/media/{$name}.webp", 'avif' => is_file($avifPath) ? "/media/{$name}.avif" : null, 'width' => $size[0], 'height' => $size[1]];
+            return ['src' => "/media/{$name}.webp", 'avif' => self::validAvif($avifPath) ? "/media/{$name}.avif" : null, 'width' => $size[0], 'height' => $size[1]];
         }
 
         $binary = $this->read($source);
@@ -159,7 +175,9 @@ class MediaPublisher
         $avif = null;
         if (function_exists('imageavif') && (imagetypes() & IMG_AVIF)) {
             try {
-                if (@imageavif($image, $avifPath, 55, 6)) {
+                // Some GD builds report AVIF support but write an empty file: a browser then picks the
+                // empty AVIF over the WebP and shows nothing, so only a real picture is offered.
+                if (@imageavif($image, $avifPath, 55, 6) && self::validAvif($avifPath)) {
                     $avif = "/media/{$name}.avif";
                 }
             } catch (Throwable) {
