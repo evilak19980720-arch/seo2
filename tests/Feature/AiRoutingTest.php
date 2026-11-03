@@ -171,6 +171,20 @@ class AiRoutingTest extends TestCase
             && $r->hasHeader('x-goog-api-key', 'gk') && $r['generationConfig']['imageConfig']['aspectRatio'] === '21:9');
     }
 
+    public function test_nanogpt_pictures_go_to_its_image_host(): void
+    {
+        $img = imagecreatetruecolor(4, 4);
+        ob_start();
+        imagepng($img);
+        $png = ob_get_clean();
+        $nano = AiProvider::create(['name' => 'NanoGPT', 'preset' => 'nanogpt', 'driver' => 'openai', 'base_url' => 'https://nano-gpt.com/api/v1', 'api_key' => 'nk', 'model' => 'gpt-5-mini', 'is_active' => true]);
+        Http::fake(['api.nano-gpt.com/*' => Http::response(['data' => [['b64_json' => base64_encode($png)]]])]);
+        $this->route(['image' => ['primary' => $nano->id, 'primary_model' => 'hidream']]);
+
+        $this->assertSame($png, app(AiManager::class)->image('a cat'));
+        Http::assertSent(fn (Request $r) => $r->url() === 'https://api.nano-gpt.com/v1/images/generations' && $r['model'] === 'hidream' && $r->hasHeader('Authorization', 'Bearer nk'));
+    }
+
     public function test_routing_page_saves_the_assignment(): void
     {
         Http::fake(['*' => Http::response(['data' => []])]);

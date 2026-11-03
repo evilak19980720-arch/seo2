@@ -249,7 +249,7 @@ class AiManager
         $client = fn () => $retry ? $this->http($provider)->timeout($timeout) : $this->http($provider)->timeout($timeout)->retry(0);
         $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $size];
         // OpenAI-style /images/generations; some services (OpenRouter) take the same request at /images.
-        $endpoint = $provider->options['image_endpoint'] ?? '/images/generations';
+        $endpoint = $provider->options['image_endpoint'] ?? config('ai_providers.'.$provider->preset.'.image_endpoint') ?? '/images/generations';
         $res = $client()->post($endpoint, $payload);
         if (in_array($res->status(), [404, 405], true) && $endpoint === '/images/generations' && ! str_contains((string) $res->json('error.code'), 'model')) {
             $res = $client()->post($endpoint = '/images', $payload);

@@ -95,6 +95,16 @@ return [
         'embedding' => null, 'vision' => true,
         'hint' => 'API Key 在 b.ai 控制台创建；模型 ID 以 GET /v1/models 返回为准（只有 gpt-6.1-terra 是文档里写明的），可直接手填其他模型。图片模型填 gpt-image-2',
     ],
+    'nanogpt' => [
+        'label' => 'NanoGPT（聚合，含图片）', 'group' => '国际', 'driver' => 'openai',
+        'base_url' => 'https://nano-gpt.com/api/v1',
+        // Pictures are served by the direct API host.
+        'image_endpoint' => 'https://api.nano-gpt.com/v1/images/generations',
+        'models' => ['gpt-5-mini', 'deepseek-chat', 'gemini-2.5-flash', 'claude-sonnet-5-5'],
+        'images' => ['gpt-image-2', 'gpt-image-1', 'hidream', 'flux-kontext'],
+        'embedding' => null, 'vision' => true,
+        'hint' => 'API Key 在 nano-gpt.com 的 API 页面创建；图片模型可填 gpt-image-2、hidream、flux-kontext 等（以 /api/v1/image-models 为准）',
+    ],
 
     // ---- China ----
     'deepseek' => [
