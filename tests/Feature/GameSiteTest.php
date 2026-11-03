@@ -719,6 +719,24 @@ class GameSiteTest extends TestCase
         $this->assertSame('Alta', $other->entries()->where('slug', 'gates-of-olympus')->first()->get('volatility'));
     }
 
+    public function test_foreign_game_words_and_year_only_dates_are_cleaned(): void
+    {
+        $site = $this->gameSite();
+        $entry = $site->entries()->create(['collection' => 'game', 'slug' => 'ocean-king', 'title' => 'Ocean King', 'source' => 'library',
+            'data' => ['themes' => ['动物', '海洋'], 'mechanics' => ['Giros grátis', '免费旋转'], 'release_year' => '2013', 'release_date' => now()->toDateString(), 'rows' => '3']]);
+
+        $this->assertSame(1, app(GameLibrary::class)->scrub($site));
+        $data = $entry->fresh()->data;
+        $this->assertArrayNotHasKey('themes', $data, 'Chinese words never reach a Portuguese site');
+        $this->assertSame(['Giros grátis'], $data['mechanics']);
+        $this->assertArrayNotHasKey('release_date', $data, 'today\'s date read from "2013" goes');
+        $this->assertSame('2013', $data['release_year']);
+
+        $clean = app(SiteDataGenerator::class)->cleanData('game', ['release_date' => '2013'], '');
+        $this->assertSame(['release_year' => '2013'], $clean);
+        $this->assertSame('2021-03-04', app(SiteDataGenerator::class)->cleanData('game', ['release_date' => '2021-03-04'], '')['release_date']);
+    }
+
     public function test_library_games_get_their_detail_copy_even_when_kept_from_an_earlier_run(): void
     {
         $copy = ['heading' => 'Como funciona o Double Fortune', 'html' => '<p>Double Fortune é um slot da PG Soft com tema de sorte chinesa, símbolos dourados e rodadas grátis que deixam cada giro mais animado.</p>'];

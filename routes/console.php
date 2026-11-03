@@ -119,10 +119,10 @@ Artisan::command('domains:activate', function (DomainSync $sync, SiteProvisioner
 })->purpose('Check zones waiting for their name servers and finish setup once active');
 
 Artisan::command('games:localize {domain?}', function (GameLibrary $library, StaticSiteBuilder $builder, ?string $domain = null) {
-    $sites = Site::with(['domain', 'brandProfile'])->whereHas('entries', fn ($q) => $q->where('collection', 'game')->where('source', 'library'))
+    $sites = Site::with(['domain', 'brandProfile'])->whereHas('entries', fn ($q) => $q->where('collection', 'game'))
         ->when($domain, fn ($q) => $q->whereHas('domain', fn ($d) => $d->where('name', Domain::normalize($domain))))->get();
     foreach ($sites as $site) {
-        $count = $library->localize($site);
+        $count = $library->localize($site) + $library->scrub($site);
         if ($count > 0 && in_array($site->status, [SiteStatus::Live, SiteStatus::Preview, SiteStatus::Paused], true)) {
             $builder->buildAll($site);
         }

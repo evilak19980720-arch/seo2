@@ -144,6 +144,7 @@ class SiteDataGenerator
         if ($collections === []) {
             $added = $this->topUpGames($site);
             $this->writeSections($site, $this->needingCopy($site, $added), $facts, $pages, $features);
+            $this->finishGames($site, $hasGames);
 
             return $added->count();
         }
@@ -164,6 +165,7 @@ class SiteDataGenerator
             // The site's games still come from the game library (or the AI list) rather than an empty game centre.
             $added = $hasGames ? $this->topUpGames($site) : collect();
             $this->writeSections($site, $this->needingCopy($site, $added), $facts, $pages, $features);
+            $this->finishGames($site, $hasGames);
 
             return $added->count();
         }
@@ -182,8 +184,23 @@ class SiteDataGenerator
         }
 
         $this->writeSections($site, $this->needingCopy($site, $saved), $facts, $pages, $features);
+        $this->finishGames($site, $hasGames);
 
         return $saved->count();
+    }
+
+    /**
+     * After the copy is written (its answers may add game words): words still in the library's language are
+     * translated once more, and anything left that is not in the site's language is removed.
+     */
+    protected function finishGames(Site $site, bool $hasGames): void
+    {
+        if (! $hasGames) {
+            return;
+        }
+        $library = app(GameLibrary::class);
+        $library->localize($site);
+        $library->scrub($site);
     }
 
     /**
@@ -343,6 +360,17 @@ class SiteDataGenerator
             }
             $value = Str::limit(trim(strip_tags((string) $value)), 80, '');
             if (in_array($field, self::DATES, true)) {
+                // A bare year ("2013") would parse as today's date at 20:13: it is the release year instead.
+                if (preg_match('/^\s*((?:19|20)\d{2})\s*$/', $value, $year)) {
+                    if ($field === 'release_date' && (int) $year[1] <= now()->year + 1) {
+                        $data['release_year'] = $year[1];
+                    }
+
+                    continue;
+                }
+                if (! preg_match('/\d{1,4}[-\/.年]\s*\d{1,2}|[a-z]{3,}\.?\s+\d{1,2}|\d{1,2}\s+[a-z]{3,}/iu', $value)) {
+                    continue;
+                }
                 $date = rescue(fn () => Carbon::parse($value), null, false);
                 if ($date && $date->year >= 1990 && $date->year <= now()->year + 2) {
                     $data[$field] = $date->toDateString();

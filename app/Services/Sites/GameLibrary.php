@@ -234,6 +234,42 @@ class GameLibrary
     }
 
     /**
+     * Last guard on every game of a site: words (themes, mechanics, series, volatility) not in the site's
+     * language are removed, wherever they came from (the library, an AI answer that copied the Chinese
+     * catalogue, an older generation). A release date that is only a year becomes the release year.
+     *
+     * @return int games changed
+     */
+    public function scrub(Site $site): int
+    {
+        $lang = $site->language();
+        $changed = 0;
+        foreach ($site->entries()->where('collection', 'game')->get() as $entry) {
+            $data = (array) $entry->data;
+            foreach (self::TEXT_FIELDS as $field) {
+                $value = $data[$field] ?? null;
+                if (is_array($value)) {
+                    $value = array_values(array_filter($value, fn ($v) => is_scalar($v) && LanguageDetector::matches((string) $v, $lang)));
+                    $value === [] ? $data[$field] = null : $data[$field] = $value;
+                } elseif (is_scalar($value) && ! LanguageDetector::matches((string) $value, $lang)) {
+                    $data[$field] = null;
+                }
+            }
+            // A release date that disagrees with the release year (a bare year once read as today's date) goes.
+            if (filled($data['release_year'] ?? null) && filled($data['release_date'] ?? null) && ! str_starts_with((string) $data['release_date'], (string) $data['release_year'])) {
+                $data['release_date'] = null;
+            }
+            $data = array_filter($data, fn ($v) => $v !== null);
+            if ($data !== (array) $entry->data) {
+                $entry->update(['data' => $data]);
+                $changed++;
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
      * The translated words when every field came back in the site's language, else null.
      *
      * @return array<string, mixed>|null
