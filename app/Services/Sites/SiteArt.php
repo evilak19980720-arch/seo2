@@ -34,6 +34,50 @@ class SiteArt
         'luxury product-style 3D scene, reflective surfaces, soft shadows',
     ];
 
+    /**
+     * Independent parts of an art direction. Each site draws one of each (seeded by its domain and its art
+     * seed, which sites:redraw-art moves on), so thousands of sites get different looks and a redraw a new one.
+     */
+    protected const AXES = [
+        'composition' => [
+            'one large hero subject in the centre with props spiralling around it',
+            'subject on the left third, the scene opening up towards the right',
+            'subject on the right third, a deep vista on the left',
+            'perfectly symmetrical stage composition with a vanishing point',
+            'sweeping panoramic landscape with many small details across the width',
+            'dynamic diagonal composition full of motion and flying elements',
+            'overhead flat-lay of objects neatly arranged edge to edge',
+            'macro close-up foreground with a blurred, glowing world behind',
+            'layered depth: framing elements in the foreground, subject in the middle, a vast background',
+            'radial burst composition exploding outward from the centre',
+            'a group of people interacting naturally in a lively scene',
+        ],
+        'camera' => [
+            'low-angle wide lens', 'eye-level 35 mm lens', 'telephoto compression', 'high aerial view', 'tilt-shift miniature view',
+            'slight dutch angle', 'straight-on frontal view', 'over-the-shoulder view',
+        ],
+        'lighting' => [
+            'warm golden-hour sunlight', 'neon night lights with wet reflections', 'soft even studio light', 'dramatic chiaroscuro with deep shadows',
+            'bright clean daylight', 'cool moonlit blue light', 'strong sunset backlight with lens flare', 'warm firelight and lanterns',
+            'festive spotlights and confetti', 'underwater caustic light', 'misty volumetric god rays',
+        ],
+        'setting' => [
+            'a tropical beach at the shore', 'a modern city rooftop at night', 'a lively street carnival', 'an ancient temple of stone and gold',
+            'a futuristic sci-fi interior', 'a lush jungle with waterfalls', 'golden desert dunes', 'a deep blue ocean world',
+            'snowy mountains under a clear sky', 'a grand festival stage', 'a luxury lounge with velvet and marble', 'a cosy home living room',
+            'a floating island in the sky', 'a neon arcade street', 'a royal palace hall', 'outer space with planets and nebulae',
+        ],
+        'finish' => [
+            'high-contrast and saturated', 'airy pastel and light', 'moody dark with glowing accents', 'warm duotone grading',
+            'metallic gold on deep tones', 'clean bright high-key look', 'rich film-like colour grading with fine grain', 'glossy, high-gloss reflections',
+        ],
+        'lettering' => [
+            'glossy 3D metallic letters', 'a glowing neon-tube sign', 'embossed gold letters with a soft shadow', 'bold clean sans-serif letters on a ribbon banner',
+            'chrome retro letters with a bevel', 'letters carved into stone', 'a glowing holographic sign', 'bold flat letters on a rounded badge',
+            'elegant serif letters in brushed silver', 'chunky letters made of the scene\'s own material',
+        ],
+    ];
+
     /** English country names for when PHP has no intl extension (the countries of config/locales.php). */
     protected const COUNTRIES = [
         'BR' => 'Brazil', 'PT' => 'Portugal', 'MX' => 'Mexico', 'AR' => 'Argentina', 'CO' => 'Colombia', 'CL' => 'Chile', 'PE' => 'Peru', 'ES' => 'Spain',
@@ -47,7 +91,7 @@ class SiteArt
      * Version of the art direction. A picture drawn under an older one counts as missing, so a change to the
      * prompts reaches every site on its next generation (or sites:redraw-art) without clearing anything by hand.
      */
-    public const VERSION = 5;
+    public const VERSION = 6;
 
     public function __construct(protected AiManager $ai) {}
 
@@ -90,6 +134,11 @@ class SiteArt
         $missing = $this->missing($site, $ctx);
         $samples = $missing !== [] ? $this->samples($site, $ctx) : [];
         ['briefs' => $briefs, 'look' => $look] = $this->briefs($site, $ctx, $missing, $samples);
+        if ($missing !== [] && $progress) {
+            $progress($look !== null
+                ? '配图画风：按参考站自己的 '.count($samples).' 张横幅/活动图'
+                : '配图画风：随机组合（'.($samples === [] ? '参考站没有合适的横幅/活动图' : '没有能看图的 AI 接口，无法读取参考站横幅').'）：'.$this->pick($site, 'medium', $this->media($site)).'；'.$this->pick($site, 'setting'));
+        }
         foreach ($missing as $slot) {
             [$block, $type] = explode(':', $slot, 2);
             $ratio = $ctx->slotRatio($slot);
@@ -122,8 +171,7 @@ class SiteArt
     public function style(Site $site, ThemeContext $ctx, ?string $look = null): string
     {
         $art = (array) ($site->typeConfig()['art'] ?? []);
-        $styles = array_values((array) ($art['styles'] ?? [])) ?: self::STYLES;
-        $style = $styles[crc32((string) ($site->domain?->name ?? $site->id)) % count($styles)];
+        $style = $this->pick($site, 'medium', $this->media($site));
         // The design's colours follow the reference site, so the pictures take them on strongly.
         $c = (array) ($ctx->design['colors'] ?? []);
         $hex = fn ($v) => is_string($v) && preg_match('/^#[0-9a-f]{6}$/i', $v) ? $v : null;
@@ -135,14 +183,34 @@ class SiteArt
         $tagline = $ctx->brand->tagline ? ' ('.$ctx->brand->tagline.')' : '';
 
         // The look read off the reference site's own banners replaces the stock style and subject world.
+        $frame = 'Composition: '.$this->pick($site, 'composition').', '.$this->pick($site, 'camera').'.';
         if ($look !== null) {
             return 'Art direction for every picture of this website, taken from the brand\'s existing official banners: '.rtrim($look, '. ')
-                .". Colour palette: {$colors}. Brand: {$site->product_name}{$tagline}.";
+                .". Colour palette: {$colors}. Brand: {$site->product_name}{$tagline}. {$frame}";
         }
 
-        return "Art direction for every picture of this website: {$style}. Colour palette: {$colors}. "
-            ."Brand: {$site->product_name}{$tagline}. Subject world: {$world}."
+        return "Art direction for every picture of this website: {$style}; {$this->pick($site, 'lighting')}; {$this->pick($site, 'finish')}. Colour palette: {$colors}. "
+            ."Brand: {$site->product_name}{$tagline}. Setting: {$this->pick($site, 'setting')}. Subject world: {$world}. {$frame}"
             .(isset($art['mood']) ? " Mood: {$art['mood']}." : '');
+    }
+
+    /** The rendering media a site may draw: the site type's own looks plus the general ones. */
+    protected function media(Site $site): array
+    {
+        return array_values(array_unique([...(array) ($site->typeConfig()['art']['styles'] ?? []), ...self::STYLES]));
+    }
+
+    /**
+     * One option of an art-direction part for this site: fixed per site and art seed, independent per part.
+     *
+     * @param  array<int, string>|null  $options  defaults to the part's list in AXES
+     */
+    public function pick(Site $site, string $axis, ?array $options = null): string
+    {
+        $options = array_values($options ?? self::AXES[$axis]);
+        $seed = (string) ($site->domain?->name ?? $site->id).'|'.(int) ($site->ai_images['_seed'] ?? 0).'|'.$axis;
+
+        return $options[crc32($seed) % count($options)];
     }
 
     /**
@@ -186,8 +254,8 @@ class SiteArt
                         ."\nColour palette and brand: ".$this->style($site, $ctx, 'the look of the attached pictures')
                     : "\nArt direction: ".$this->style($site, $ctx))
                 ."\nFor each slot below write one brief (50-90 words) for a wide, impressive, high-end banner picture that clearly shows what that column is about"
-                .' (e.g. a game catalogue column shows a dazzling wall of game worlds; promotions show gifts, coins and celebration; help shows a friendly local support agent; news shows a lively stage of announcements).'
-                .' Describe concrete subjects, a full-bleed composition that fills the whole canvas edge to edge (the main subject large and central, supporting elements and a richly detailed background reaching every corner, never an empty or plain half), lighting and colours from the art direction.'
+                .' (for example: the games column shows several game worlds, promotions show gifts and celebration, help shows a friendly local support agent, news shows announcements), set in the setting and composition of the art direction.'
+                .' Invent an original scene for this brand: avoid the clichés every site uses. Describe concrete subjects, a full-bleed picture that fills the whole canvas edge to edge (never an empty or plain half), lighting and colours from the art direction.'
                 .' The picture must feel like the grand key visual of this brand\'s official website: same world, same colour palette, same mood on every slot.'
                 .' '.$this->people($site)
                 .' Do not describe any text or lettering (the site name and address are added to the picture separately); never ask for logos, user interface, celebrities or real brands.'
@@ -309,9 +377,9 @@ class SiteArt
 
         return $this->style($site, $ctx, $look)
             .' '.rtrim($what, '. ').'. This picture is '.$role.' of the official website.'
-            .' Full-bleed '.self::shape($ratio).' composition that fills the ENTIRE canvas edge to edge: large central subject, supporting elements spread across the whole width,'
-            .' detailed background in every corner, in the brand colours; no blank, white, plain or empty areas, no half-empty side, no borders, frames, split panels or collage.'
-            .' Grand, epic and premium, like a top publisher\'s official key art; cinematic lighting, richly detailed, sharp.'
+            .' Full-bleed '.self::shape($ratio).' picture that fills the ENTIRE canvas edge to edge, following the composition above, with a detailed scene reaching every corner'
+            .' in the brand colours; no blank, white, plain or empty areas, no half-empty side, no borders, frames, split panels or collage.'
+            .' Polished and premium like the official site of a big brand, richly detailed and sharp.'
             .' '.$this->people($site)
             .' '.$this->lettering($site)
             .' Apart from those words: no other text, letters, numbers, logos, watermarks, user interface, buttons, screenshots, celebrities or real brands.';
@@ -347,6 +415,6 @@ class SiteArt
             : 'exactly one line: "'.($name !== '' ? $name : $domain).'" as a big, bold title';
 
         return "Lettering: the picture shows {$lines}, spelled exactly as quoted (same letters, no extra words), centred together in a well-lit, uncluttered spot of the scene"
-            .' (inside the middle 60% of the width and height, so it survives cropping on phones; never near an edge), as polished premium title lettering that matches the art style and colours, crisp and easy to read on top of the art.';
+            .' (inside the middle 60% of the width and height, so it survives cropping on phones; never near an edge), styled as '.$this->pick($site, 'lettering').' that matches the art and colours, crisp and easy to read on top of the art.';
     }
 }

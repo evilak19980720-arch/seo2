@@ -582,7 +582,7 @@ class SiteRenderer
     {
         $first = collect($this->ctx->brand->media ?? [])->firstWhere('type', 'image') ?? ($this->ctx->brand->media[0] ?? null);
         // Without brand pictures, the home page's AI picture is the share image.
-        $path = $first['path'] ?? ($this->site->ai_images[$this->ctx->pictureSlots()[0] ?? ''] ?? collect($this->site->ai_images ?? [])->first())['path'] ?? null;
+        $path = $first['path'] ?? ($this->site->ai_images[$this->ctx->pictureSlots()[0] ?? ''] ?? collect($this->site->ai_images ?? [])->first(fn ($p) => is_array($p) && filled($p['path'] ?? null)))['path'] ?? null;
         $img = $path ? $this->ctx->image($path, 1200) : null;
 
         return $img ? MediaPublisher::absolute($this->site, $img['src']) : null;

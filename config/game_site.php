@@ -84,7 +84,7 @@ return [
     'responsible_notice' => true,
     // AI picture direction (SiteArt): what the pictures show and the looks a site may draw from.
     'art' => [
-        'subject' => 'the official website of an online slot game brand: glowing slot reels, oversized slot symbols (gems, cherries, bells, crowns, gold coins, lucky clovers), treasure chests and showers of gold coins, celebration light effects; when people appear they are realistic adults, never cartoon or mascot characters',
+        'subject' => 'the official website of an online slot game brand, shown through a few (not all) slot-game elements such as reels, oversized symbols (gems, fruit, bells, crowns, coins, clovers), treasure, jackpot lights or game characters\' worlds, blended into the setting; when people appear they are realistic adults, never cartoon or mascot characters',
         'mood' => 'premium, exciting and polished, like the key visual on a top game publisher\'s official site',
         'styles' => [
             'premium 3D game key art, glossy materials, dramatic rim light, sparkles and bokeh',

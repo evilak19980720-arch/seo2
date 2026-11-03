@@ -154,6 +154,26 @@ class SiteArtTest extends TestCase
         }
     }
 
+    public function test_each_site_and_each_redraw_gets_its_own_art_direction(): void
+    {
+        $this->fakeAi();
+        $art = app(SiteArt::class);
+        $directions = collect(range(1, 12))->map(function ($i) use ($art) {
+            $site = $this->makeSite(['domain' => "look{$i}.com.br", 'site_type' => 'game']);
+
+            return $art->style($site, $art->context($site));
+        });
+        $this->assertGreaterThanOrEqual(10, $directions->unique()->count(), 'sites of the network do not share one look');
+
+        $site = $this->makeSite(['domain' => 'redraw-look.com.br', 'site_type' => 'game']);
+        $before = collect(['medium', 'composition', 'setting', 'lighting', 'lettering'])->map(fn ($a) => $a === 'medium' ? $art->style($site, $art->context($site)) : $art->pick($site, $a));
+        $this->artisan('sites:redraw-art', ['domain' => 'redraw-look.com.br'])->assertSuccessful();
+        $site->refresh();
+        $this->assertSame(1, $site->ai_images['_seed']);
+        $after = collect(['medium', 'composition', 'setting', 'lighting', 'lettering'])->map(fn ($a) => $a === 'medium' ? $art->style($site, $art->context($site)) : $art->pick($site, $a));
+        $this->assertNotEquals($before->all(), $after->all(), 'a redraw picks a new direction');
+    }
+
     public function test_pictures_are_drawn_and_cut_in_the_shape_of_their_place(): void
     {
         $site = $this->site();

@@ -220,7 +220,8 @@ Artisan::command('sites:redraw-art {domain : 站点域名，all 表示全部站�
     $sites = Site::query()
         ->when($domain !== 'all', fn ($q) => $q->whereHas('domain', fn ($d) => $d->where('name', $domain)))->get();
     foreach ($sites as $site) {
-        $site->forceFill(['ai_images' => null])->save();
+        // A new art seed: the redraw gets a different art direction from the last one.
+        $site->forceFill(['ai_images' => ['_seed' => (int) ($site->ai_images['_seed'] ?? 0) + 1]])->save();
         GenerateSiteArtJob::dispatch($site);
         $this->line("{$site->domain?->name}：已清除旧的 AI 配图，后台重新生成");
     }

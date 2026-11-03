@@ -231,7 +231,7 @@ class AiManager
                 $parts[] = ['inlineData' => ['mimeType' => $m[1], 'data' => $m[2]]];
             }
         }
-        $text = mb_substr($prompt, 0, 3000);
+        $text = mb_substr($prompt, 0, 3900);
         if ($parts !== []) {
             $text = 'The attached pictures are style references from this brand\'s existing website: make a NEW picture in the same visual style'
                 .' (rendering, lighting, colour treatment, mood); do not copy their text, logos, people or layout. '.$text;
@@ -241,7 +241,7 @@ class AiManager
         // Older image models take no imageConfig (or no pictures with the prompt): try once without them.
         if ($res->status() === 400 && ! str_contains(strtolower((string) $res->json('error.message')), 'location')) {
             unset($body['generationConfig']['imageConfig']);
-            $body['contents'][0]['parts'] = [['text' => mb_substr($prompt, 0, 3000)]];
+            $body['contents'][0]['parts'] = [['text' => mb_substr($prompt, 0, 3900)]];
             $res = $request->post("{$root}/v1beta/models/{$model}:generateContent", $body);
         }
         $parts = (array) $res->throw()->json('candidates.0.content.parts');
@@ -261,7 +261,7 @@ class AiManager
             return $this->drawGemini($provider, $prompt, $size, $timeout, $retry, $styleImages);
         }
         $client = fn () => $retry ? $this->http($provider)->timeout($timeout) : $this->http($provider)->timeout($timeout)->retry(0);
-        $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $size];
+        $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3900), 'n' => 1, 'size' => $size];
         // OpenAI-style /images/generations; some services (OpenRouter) take the same request at /images.
         $endpoint = $provider->options['image_endpoint'] ?? config('ai_providers.'.$provider->preset.'.image_endpoint') ?? '/images/generations';
         $res = $client()->post($endpoint, $payload);
