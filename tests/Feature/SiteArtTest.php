@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\GenerateSiteArtJob;
 use App\Models\AiProvider;
 use App\Models\GenerationTask;
+use App\Models\LibraryGame;
 use App\Services\Ai\AiManager;
 use App\Services\Render\StaticSiteBuilder;
 use App\Services\Sites\SiteArt;
@@ -107,6 +108,50 @@ class SiteArtTest extends TestCase
         $site->forceFill(['ai_images' => $old])->save();
         GenerateSiteArtJob::dispatchSync($site);
         $this->assertCount(count($missing), $this->prompts);
+    }
+
+    public function test_pictures_follow_the_look_of_the_reference_sites_own_banners(): void
+    {
+        $looked = [];
+        Http::fake(['ai.test/v1/chat/*' => function (Request $r) use (&$looked) {
+            $content = collect($r['messages'])->last()['content'];
+            if (! is_array($content) || ! str_contains(json_encode($content), 'banners and promotion pictures')) {
+                return null;
+            }
+            $looked[] = collect($content)->where('type', 'image_url')->count();
+
+            return Http::response(['choices' => [['message' => ['content' => json_encode(['look' => 'moody teal studio photography of smiling croupiers, glossy chips floating, heavy film grain and warm rim light', 'briefs' => []])]]]]);
+        }]);
+        $site = $this->site();
+        $wide = function (int $w, int $h) {
+            $img = imagecreatetruecolor($w, $h);
+            imagefill($img, 0, 0, imagecolorallocate($img, 20, 160, 150));
+            self::paintPhoto($img, 3);
+            ob_start();
+            imagepng($img);
+
+            return ob_get_clean();
+        };
+        $game = 'Fortune Tiger';
+        LibraryGame::create(['key' => LibraryGame::keyFor('Gates of Olympus'), 'title' => 'Gates of Olympus', 'provider' => 'Pragmatic Play', 'data' => []]);
+        $rows = [['promo', 'Bônus de boas-vindas', 1200, 400], ['tile', $game, 300, 300], ['wide-game', 'Mais jogos', 900, 500], ['named', $game, 900, 500], ['library', 'Gates of Olympus', 1000, 500]];
+        foreach ($rows as [$key, $name, $w, $h]) {
+            $path = "brand/ref-{$site->id}/".($key === 'wide-game' ? 'games/' : '')."{$key}.png";
+            Media::put($path, $wide($w, $h));
+            $site->referenceItems()->create(['kind' => 'card', 'name' => $name, 'image_url' => "https://ref.test/{$key}.png", 'image_hash' => md5($key), 'image_path' => $path, 'width' => $w, 'height' => $h]);
+        }
+        $site->entries()->create(['collection' => 'game', 'slug' => 'fortune-tiger', 'title' => $game]);
+        $art = app(SiteArt::class);
+
+        $this->assertCount(1, $art->samples($site->fresh(), $art->context($site->fresh())), 'only the promotion banner: no game tiles, game folders or pictures named after a game');
+        $art->draw($site->fresh());
+
+        $this->assertSame([1], $looked, 'one call reads the banner\'s look');
+        $this->assertNotEmpty($this->prompts);
+        foreach ($this->prompts as $prompt) {
+            $this->assertStringContainsString('moody teal studio photography', $prompt);
+            $this->assertStringNotContainsString('Subject world', $prompt, 'the stock style gives way to the reference look');
+        }
     }
 
     public function test_pictures_are_drawn_and_cut_in_the_shape_of_their_place(): void

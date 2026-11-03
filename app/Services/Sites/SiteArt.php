@@ -3,8 +3,10 @@
 namespace App\Services\Sites;
 
 use App\Enums\AiPurpose;
+use App\Models\LibraryGame;
 use App\Models\Site;
 use App\Services\Ai\AiManager;
+use App\Services\Content\SeoRules;
 use App\Services\Render\MediaPublisher;
 use App\Services\Render\StaticSiteBuilder;
 use App\Services\Render\ThemeContext;
@@ -45,7 +47,7 @@ class SiteArt
      * Version of the art direction. A picture drawn under an older one counts as missing, so a change to the
      * prompts reaches every site on its next generation (or sites:redraw-art) without clearing anything by hand.
      */
-    public const VERSION = 4;
+    public const VERSION = 5;
 
     public function __construct(protected AiManager $ai) {}
 
@@ -86,11 +88,12 @@ class SiteArt
         $ctx = $this->context($site);
         $made = 0;
         $missing = $this->missing($site, $ctx);
-        $briefs = $this->briefs($site, $ctx, $missing);
+        $samples = $missing !== [] ? $this->samples($site, $ctx) : [];
+        ['briefs' => $briefs, 'look' => $look] = $this->briefs($site, $ctx, $missing, $samples);
         foreach ($missing as $slot) {
             [$block, $type] = explode(':', $slot, 2);
             $ratio = $ctx->slotRatio($slot);
-            $binary = $this->ai->image($this->prompt($site, $ctx, $block, $type, $briefs[$slot] ?? null, $ratio), $site, $ratio);
+            $binary = $this->ai->image($this->prompt($site, $ctx, $block, $type, $briefs[$slot] ?? null, $ratio, $look), $site, $ratio, $look !== null ? array_slice($samples, 0, 2) : []);
             if ($binary === null) {
                 $progress && $progress('AI 配图失败（'.($ctx->pages->get($type)->title ?? $type).'），这里和剩下的位置用参考站图片。原因：'.($this->ai->lastImageError ?? '未知'));
                 break;
@@ -116,7 +119,7 @@ class SiteArt
      * The site-wide art direction: one look per site (from the site type's own looks when it has
      * them), the design palette, and what the product's world shows.
      */
-    public function style(Site $site, ThemeContext $ctx): string
+    public function style(Site $site, ThemeContext $ctx, ?string $look = null): string
     {
         $art = (array) ($site->typeConfig()['art'] ?? []);
         $styles = array_values((array) ($art['styles'] ?? [])) ?: self::STYLES;
@@ -131,6 +134,12 @@ class SiteArt
         $world = $art['subject'] ?? ($site->typeConfig()['label'] ?? $site->site_type);
         $tagline = $ctx->brand->tagline ? ' ('.$ctx->brand->tagline.')' : '';
 
+        // The look read off the reference site's own banners replaces the stock style and subject world.
+        if ($look !== null) {
+            return 'Art direction for every picture of this website, taken from the brand\'s existing official banners: '.rtrim($look, '. ')
+                .". Colour palette: {$colors}. Brand: {$site->product_name}{$tagline}.";
+        }
+
         return "Art direction for every picture of this website: {$style}. Colour palette: {$colors}. "
             ."Brand: {$site->product_name}{$tagline}. Subject world: {$world}."
             .(isset($art['mood']) ? " Mood: {$art['mood']}." : '');
@@ -141,13 +150,17 @@ class SiteArt
      * site) and writes a concrete scene for its picture, so pictures show what the column is about
      * instead of a generic mood. Slots it does not answer fall back to the plain prompt.
      *
+     * With samples (the reference site's own banners and promotion pictures), the same call reads their
+     * look, so each site's pictures follow its reference instead of one stock style (user 2026-11-03).
+     *
      * @param  array<int, string>  $slots
-     * @return array<string, string> slot => scene description (English)
+     * @param  array<int, string>  $samples  data URIs of the reference site's non-game pictures
+     * @return array{briefs: array<string, string>, look: ?string} slot => scene description (English), and the reference's look
      */
-    public function briefs(Site $site, ThemeContext $ctx, array $slots): array
+    public function briefs(Site $site, ThemeContext $ctx, array $slots, array $samples = []): array
     {
         if ($slots === []) {
-            return [];
+            return ['briefs' => [], 'look' => null];
         }
         $pages = [];
         foreach ($slots as $slot) {
@@ -161,11 +174,17 @@ class SiteArt
         }
         $about = Str::limit(trim(($ctx->brand->tagline ?? '').'. '.($ctx->brand->description ?? $site->description ?? '').'. '.collect((array) ($ctx->brand->selling_points ?? []))->flatten()->filter(fn ($v) => is_string($v))->implode('; ')), 700);
         $games = $site->entries()->where('collection', 'game')->orderBy('sort')->limit(8)->pluck('title')->implode(', ');
-        $messages = [
+        $ask = fn (bool $withSamples) => [
             ['role' => 'system', 'content' => 'You are the art director of a premium brand website. You write image-generation briefs in English. Answer with JSON only.'],
             ['role' => 'user', 'content' => "Website: {$site->product_name} ({$site->typeConfig()['label']}). About the brand: {$about}"
                 .($games !== '' ? " Games on the site: {$games}." : '')
-                ."\nArt direction: ".$this->style($site, $ctx)
+                .($withSamples
+                    ? "\nThe attached pictures are this brand's own banners and promotion pictures from its current website (not game screenshots)."
+                        .' First study them and write "look": 50-80 words describing their visual style so new pictures feel made by the same studio:'
+                        .' rendering technique (photo, 3D, painted, collage…), typical subjects and props, how people are shown, composition and depth, lighting, colour treatment, textures and mood.'
+                        .' Describe the style only: never their text, logos, prices or exact layout. Then write every brief in that look.'
+                        ."\nColour palette and brand: ".$this->style($site, $ctx, 'the look of the attached pictures')
+                    : "\nArt direction: ".$this->style($site, $ctx))
                 ."\nFor each slot below write one brief (50-90 words) for a wide, impressive, high-end banner picture that clearly shows what that column is about"
                 .' (e.g. a game catalogue column shows a dazzling wall of game worlds; promotions show gifts, coins and celebration; help shows a friendly local support agent; news shows a lively stage of announcements).'
                 .' Describe concrete subjects, a full-bleed composition that fills the whole canvas edge to edge (the main subject large and central, supporting elements and a richly detailed background reaching every corner, never an empty or plain half), lighting and colours from the art direction.'
@@ -173,15 +192,73 @@ class SiteArt
                 .' '.$this->people($site)
                 .' Do not describe any text or lettering (the site name and address are added to the picture separately); never ask for logos, user interface, celebrities or real brands.'
                 ."\nSlots: ".json_encode($pages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-                ."\nAnswer: {\"briefs\": {\"<slot>\": \"<brief>\"}}"],
+                ."\nAnswer: {".($withSamples ? '"look": "<look>", ' : '').'"briefs": {"<slot>": "<brief>"}}'],
         ];
-        try {
-            $briefs = (array) ($this->ai->chat($messages, 'site_art', $site, [], true)->json()['briefs'] ?? []);
-        } catch (\Throwable) {
-            return [];
+        $answer = null;
+        if ($samples !== []) {
+            try {
+                $answer = $this->ai->chat($ask(true), 'site_art', $site, $samples, true)->json();
+            } catch (\Throwable) {
+                // No vision provider or it failed: the stock style below.
+            }
+        }
+        $look = is_string($answer['look'] ?? null) && mb_strlen(trim($answer['look'])) > 30 ? Str::limit(trim($answer['look']), 700, '') : null;
+        if ($look === null) {
+            try {
+                $answer = $this->ai->chat($ask(false), 'site_art', $site, [], true)->json();
+            } catch (\Throwable) {
+                return ['briefs' => [], 'look' => null];
+            }
+        }
+        $briefs = (array) ($answer['briefs'] ?? []);
+
+        return ['briefs' => array_filter(array_intersect_key($briefs, array_flip($slots)), fn ($b) => is_string($b) && mb_strlen(trim($b)) > 20), 'look' => $look];
+    }
+
+    /**
+     * The reference site's own banners and promotion pictures (never game covers, logos or icons), the
+     * largest first, as small JPEG data URIs for the art director to read their look from.
+     *
+     * @return array<int, string>
+     */
+    public function samples(Site $site, ThemeContext $ctx, int $max = 4): array
+    {
+        $norm = fn ($v) => SeoRules::normalize((string) $v);
+        $games = $site->entries()->whereIn('collection', ['game', 'provider'])->pluck('title')->map($norm)->filter()->flip();
+        // Picture names that are games of the library also count (key = normalised title).
+        $names = $ctx->referencePictures()->pluck('alt')->filter()->map(fn ($n) => LibraryGame::keyFor((string) $n))->unique()->values();
+        $library = $names->isEmpty() ? collect() : LibraryGame::whereIn('key', $names)->pluck('key')->flip();
+        $picked = $ctx->referencePictures()
+            ->filter(function ($p) use ($games, $norm, $library) {
+                [$w, $h] = [(int) ($p['width'] ?? 0), (int) ($p['height'] ?? 0)];
+                $where = strtolower(($p['source'] ?? '').' '.$p['path']);
+
+                return $p['role'] !== PictureRole::LOGO
+                    // Game covers and icons are small and squarish; banners and promotion pictures are wide.
+                    && $w >= 480 && $h > 0 && $w / $h >= 1.3
+                    && ! isset($games[$norm($p['alt'] ?? '')]) && ! isset($library[LibraryGame::keyFor((string) ($p['alt'] ?? ''))])
+                    && ! preg_match('#(^|[/_.-])(games?|slots?|jogos?|juegos?|icons?|thumbs?|providers?|vendors?|logos?|avatars?)([/_.-]|\d|$)#', $where);
+            })
+            ->sortByDesc(fn ($p) => (int) $p['width'] * (int) $p['height'])->take($max * 2);
+        $out = [];
+        foreach ($picked as $p) {
+            if (count($out) >= $max) {
+                break;
+            }
+            $binary = Media::get($p['path']);
+            $img = is_string($binary) && $binary !== '' ? @imagecreatefromstring($binary) : false;
+            if (! $img) {
+                continue;
+            }
+            $small = imagescale($img, min(768, imagesx($img)));
+            ob_start();
+            imagejpeg($small ?: $img, null, 80);
+            $jpeg = ob_get_clean();
+            $hash = md5($jpeg);
+            $out[$hash] = 'data:image/jpeg;base64,'.base64_encode($jpeg);
         }
 
-        return array_filter(array_intersect_key($briefs, array_flip($slots)), fn ($b) => is_string($b) && mb_strlen(trim($b)) > 20);
+        return array_values($out);
     }
 
     /**
@@ -218,7 +295,7 @@ class SiteArt
         return collect($named)->sortBy(fn ($n) => abs($n[0] - $ratio))->first()[1];
     }
 
-    public function prompt(Site $site, ThemeContext $ctx, string $block, string $type, ?string $brief = null, float $ratio = 1.5): string
+    public function prompt(Site $site, ThemeContext $ctx, string $block, string $type, ?string $brief = null, float $ratio = 1.5, ?string $look = null): string
     {
         $page = $ctx->pages->get($type);
         $about = trim(($page->title ?? Str::headline($type)).'. '.($page->meta_description ?? ''));
@@ -230,7 +307,7 @@ class SiteArt
 
         $role = $type === 'home' ? 'the first-screen hero of the home page' : 'the wide banner at the top of the "'.($page->title ?? Str::headline($type)).'" column';
 
-        return $this->style($site, $ctx)
+        return $this->style($site, $ctx, $look)
             .' '.rtrim($what, '. ').'. This picture is '.$role.' of the official website.'
             .' Full-bleed '.self::shape($ratio).' composition that fills the ENTIRE canvas edge to edge: large central subject, supporting elements spread across the whole width,'
             .' detailed background in every corner, in the brand colours; no blank, white, plain or empty areas, no half-empty side, no borders, frames, split panels or collage.'

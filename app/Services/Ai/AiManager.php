@@ -159,13 +159,15 @@ class AiManager
     /**
      * @param  float  $ratio  width / height of the place the picture is shown in; each model gets the size
      *                        closest to it that it supports
+     * @param  array<int, string>  $styleImages  data URIs of pictures whose look to follow; models that take
+     *                                           pictures with the prompt (Gemini) get them, others the prompt only
      */
-    public function image(string $prompt, ?Site $site = null, float $ratio = 1.5): ?string
+    public function image(string $prompt, ?Site $site = null, float $ratio = 1.5, array $styleImages = []): ?string
     {
         $this->lastImageError = '没有配置图片接口：在「AI 用途分配 → 图片生成」选接口并填图片模型';
         foreach ($this->candidates(AiPurpose::Image) as $provider) {
             try {
-                $binary = $this->draw($provider, $prompt, self::sizeFor((string) $provider->image_model, $ratio));
+                $binary = $this->draw($provider, $prompt, self::sizeFor((string) $provider->image_model, $ratio), styleImages: $styleImages);
                 $this->log($provider, $site, 'image', 0, 0);
 
                 return $binary;
@@ -212,7 +214,7 @@ class AiManager
             && (bool) preg_match('/^(models\/)?gemini-.*image/i', (string) $provider->image_model);
     }
 
-    protected function drawGemini(AiProvider $provider, string $prompt, string $size, int $timeout, bool $retry): string
+    protected function drawGemini(AiProvider $provider, string $prompt, string $size, int $timeout, bool $retry, array $styleImages = []): string
     {
         [$w, $h] = array_map('intval', explode('x', $size.'x')) + [1024, 1024];
         $ratio = $h > 0 ? $w / $h : 1.5;
@@ -223,11 +225,23 @@ class AiManager
         $model = preg_replace('#^models/#', '', (string) $provider->image_model);
         $request = Http::acceptJson()->timeout($timeout)->withHeaders(['x-goog-api-key' => (string) $provider->api_key]);
         $request = $retry ? $request->retry(2, 2000, throw: false) : $request;
-        $body = ['contents' => [['parts' => [['text' => mb_substr($prompt, 0, 3000)]]]], 'generationConfig' => ['responseModalities' => ['IMAGE'], 'imageConfig' => ['aspectRatio' => $aspect]]];
+        $parts = [];
+        foreach ($styleImages as $uri) {
+            if (preg_match('#^data:(image/[a-z+]+);base64,(.+)$#s', $uri, $m)) {
+                $parts[] = ['inlineData' => ['mimeType' => $m[1], 'data' => $m[2]]];
+            }
+        }
+        $text = mb_substr($prompt, 0, 3000);
+        if ($parts !== []) {
+            $text = 'The attached pictures are style references from this brand\'s existing website: make a NEW picture in the same visual style'
+                .' (rendering, lighting, colour treatment, mood); do not copy their text, logos, people or layout. '.$text;
+        }
+        $body = ['contents' => [['parts' => [...$parts, ['text' => $text]]]], 'generationConfig' => ['responseModalities' => ['IMAGE'], 'imageConfig' => ['aspectRatio' => $aspect]]];
         $res = $request->post("{$root}/v1beta/models/{$model}:generateContent", $body);
-        // Older image models take no imageConfig: try once without it.
+        // Older image models take no imageConfig (or no pictures with the prompt): try once without them.
         if ($res->status() === 400 && ! str_contains(strtolower((string) $res->json('error.message')), 'location')) {
             unset($body['generationConfig']['imageConfig']);
+            $body['contents'][0]['parts'] = [['text' => mb_substr($prompt, 0, 3000)]];
             $res = $request->post("{$root}/v1beta/models/{$model}:generateContent", $body);
         }
         $parts = (array) $res->throw()->json('candidates.0.content.parts');
@@ -241,10 +255,10 @@ class AiManager
     }
 
     /** One picture from this provider's image model, as binary; throws when it fails. */
-    protected function draw(AiProvider $provider, string $prompt, string $size = '1536x1024', int $timeout = 240, bool $retry = true): string
+    protected function draw(AiProvider $provider, string $prompt, string $size = '1536x1024', int $timeout = 240, bool $retry = true, array $styleImages = []): string
     {
         if (self::geminiNative($provider)) {
-            return $this->drawGemini($provider, $prompt, $size, $timeout, $retry);
+            return $this->drawGemini($provider, $prompt, $size, $timeout, $retry, $styleImages);
         }
         $client = fn () => $retry ? $this->http($provider)->timeout($timeout) : $this->http($provider)->timeout($timeout)->retry(0);
         $payload = ['model' => $provider->image_model, 'prompt' => mb_substr($prompt, 0, 3000), 'n' => 1, 'size' => $size];

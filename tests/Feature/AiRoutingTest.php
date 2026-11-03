@@ -169,6 +169,11 @@ class AiRoutingTest extends TestCase
         $this->assertSame($png, app(AiManager::class)->image('a cat', null, 21 / 9));
         Http::assertSent(fn (Request $r) => $r->url() === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image-preview:generateContent'
             && $r->hasHeader('x-goog-api-key', 'gk') && $r['generationConfig']['imageConfig']['aspectRatio'] === '21:9');
+
+        // Style pictures go along with the prompt.
+        app(AiManager::class)->image('a cat', null, 1.5, ['data:image/jpeg;base64,'.base64_encode('jpg')]);
+        Http::assertSent(fn (Request $r) => ($r['contents'][0]['parts'][0]['inlineData']['mimeType'] ?? null) === 'image/jpeg'
+            && str_contains($r['contents'][0]['parts'][1]['text'], 'style references'));
     }
 
     public function test_nanogpt_pictures_go_to_its_image_host(): void
