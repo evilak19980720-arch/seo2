@@ -19,7 +19,10 @@ class IconGenerator
             $binary = Media::get($site->logo_path) ?? (is_file($site->logo_path) ? file_get_contents($site->logo_path) : null);
             $source = $binary ? @imagecreatefromstring($binary) : null;
         }
-        $source ??= self::letterMark($site->name, $colors['primary'], $colors['on_primary']);
+        // GD returns false for corrupt images and unsupported formats (for example SVG).
+        if (! $source instanceof \GdImage) {
+            $source = self::letterMark($site->name, $colors['primary'], $colors['on_primary']);
+        }
 
         foreach (['apple-touch-icon.png' => 180, 'icon-192.png' => 192, 'icon-512.png' => 512] as $file => $size) {
             imagepng(self::square($source, $size, $file === 'apple-touch-icon.png' ? $colors['background'] : null), "{$dir}/{$file}");
