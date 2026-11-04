@@ -88,6 +88,22 @@ CHROMIUM_BIN 留空或为 chromium 时，会依次查找 chrome-headless-shell�
 3. 网站管理：新建站点（根域名只能选未绑定的 Cloudflare 域名，一域一站），填写品牌资料，点击「AI 生成模版和页面」生成设计、核心页面和关键词库；验收通过后上线。
 4. 文章按周配额自动生成、AI 审核、护栏检查后定时发布；发布后自动增量重建、清 CDN 缓存、推送 IndexNow。
 
+## AVIF 图片解码
+
+Logo 图标和站点图片发布优先使用 GD 解码 AVIF。GD 未编译 AVIF 支持时，
+会尝试使用支持 AVIF 的 PHP Imagick 扩展，将第一帧转换为 PNG 后处理。
+两者都不可用或图片损坏时，Logo 使用字母图标兜底。
+
+在运行网站和队列的 PHP 环境中检查解码能力（CLI 与 PHP-FPM 的扩展配置可能不同）：
+
+```bash
+php -r 'var_dump(gd_info()["AVIF Support"] ?? false); var_dump(class_exists("Imagick") ? Imagick::queryFormats("AVIF") : []);'
+```
+
+至少需要 GD 的 `AVIF Support` 为 `true`，或 Imagick 列出 `AVIF`。
+若均不支持，需要安装/启用支持 libavif 的 GD，或支持 AVIF/libheif 的 ImageMagick 与 PHP Imagick 扩展；
+随后重启 PHP-FPM 和常驻队列进程，再重新生成站点。
+
 ## 测试
 
 ```bash

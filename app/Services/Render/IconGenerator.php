@@ -4,6 +4,7 @@ namespace App\Services\Render;
 
 use App\Models\Site;
 use App\Services\Theme\Color;
+use App\Support\ImageDecoder;
 use App\Support\Media;
 
 /**
@@ -17,7 +18,7 @@ class IconGenerator
         $source = null;
         if ($site->logo_path) {
             $binary = Media::get($site->logo_path) ?? (is_file($site->logo_path) ? file_get_contents($site->logo_path) : null);
-            $source = $binary ? @imagecreatefromstring($binary) : null;
+            $source = $binary ? ImageDecoder::decode($binary) : null;
         }
         // GD returns false for corrupt images and unsupported formats (for example SVG).
         if (! $source instanceof \GdImage) {

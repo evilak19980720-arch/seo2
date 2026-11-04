@@ -153,7 +153,7 @@ class MediaPublisher
             return null;
         }
 
-        $image = @imagecreatefromstring($binary);
+        $image = \App\Support\ImageDecoder::decode($binary);
         if (! $image) {
             return null;
         }

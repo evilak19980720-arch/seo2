@@ -57,6 +57,24 @@ class IconGeneratorTest extends TestCase
         $this->assertArtifacts();
     }
 
+    public function test_avif_logo_is_used_for_icons(): void
+    {
+        if (! (gd_info()['AVIF Support'] ?? false) && (! class_exists(\Imagick::class) || ! \Imagick::queryFormats('AVIF'))) {
+            $this->markTestSkipped('GD or Imagick with AVIF support is required.');
+        }
+        Storage::fake('media');
+        Storage::fake('public');
+        Storage::disk('media')->put('brand/logo.avif', file_get_contents(__DIR__.'/../Fixtures/logo.avif'));
+
+        $this->generate('brand/logo.avif');
+        $this->assertArtifacts();
+        $icon = imagecreatefrompng($this->tmp.'/icon-192.png');
+        $pixel = imagecolorsforindex($icon, imagecolorat($icon, 96, 96));
+        $this->assertGreaterThan(245, $pixel['red']);
+        $this->assertLessThan(10, $pixel['green']);
+        $this->assertLessThan(10, $pixel['blue']);
+    }
+
     private function generate(?string $logoPath): void
     {
         IconGenerator::generate(new Site([
