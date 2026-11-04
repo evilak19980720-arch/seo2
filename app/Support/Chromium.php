@@ -70,6 +70,12 @@ class Chromium
                     $finished = true;
                     break;
                 }
+                if (preg_match('/Unexpected renderer destruction|Abnormal renderer termination/i', $p->getErrorOutput())) {
+                    self::$lastError = 'Chromium 渲染器异常退出（'.basename($bin).'）：'.self::hint($p->getErrorOutput());
+                    $p->stop(0);
+
+                    return null;
+                }
                 if (microtime(true) > $deadline) {
                     break;
                 }
