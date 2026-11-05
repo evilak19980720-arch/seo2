@@ -87,7 +87,7 @@ class MenuManagement extends Page
 
         return $schema->statePath('data')->components([
             Section::make('分组名称')->description('留空用默认名称')->columns(4)->schema(
-                collect(AdminMenu::GROUPS)->map(fn ($g, $i) => TextInput::make("groups.{$g}")->label($g)->placeholder($g)->maxLength(20))->all()
+                collect(AdminMenu::GROUPS)->map(fn ($g, $i) => TextInput::make("groups.{$g}")->label($g)->placeholder(AdminMenu::GROUP_NAMES[$g] ?? $g)->maxLength(20))->all()
             ),
             Section::make('菜单项')->description('名称留空用默认名称；排序数字越小越靠前，留空用默认顺序')->schema(
                 collect(self::items())->map(fn ($item, $key) => Grid::make(3)->schema([

@@ -31,6 +31,7 @@ class EditSite extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            SiteResource::rebuildAction(),
             SiteResource::generateAction(),
             SiteForm::importBrandAction(),
             SiteForm::copyBrandAction(),

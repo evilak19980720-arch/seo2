@@ -3,6 +3,7 @@
 namespace App\Services\Stats;
 
 use App\Models\CrawlerStat;
+use App\Models\CrawlerVisit;
 use App\Models\Domain;
 use Illuminate\Support\Facades\Cache;
 
@@ -31,11 +32,12 @@ class CrawlerLogParser
         $siteIds = Domain::query()->whereHas('site')->with('site:id,domain_id')->get()->mapWithKeys(fn ($d) => [$d->name => $d->site->id]);
 
         $agg = [];
+        $visits = [];
         while (($line = fgets($fh)) !== false) {
-            if (! preg_match('/^(\S+) (\S+) \[([^\]]+)\] "[^"]*" (\d{3}) \S+ "([^"]*)"/', $line, $m)) {
+            if (! preg_match('/^(\S+) (\S+) \[([^\]]+)\] "([^"]*)" (\d{3}) (\S+) "([^"]*)"/', $line, $m)) {
                 continue;
             }
-            [, $host, $ip, $time, $status, $ua] = $m;
+            [, $host, $ip, $time, $request, $status, $bytes, $ua] = $m;
             $host = preg_replace('/^www\./', '', strtolower($host));
             $siteId = $siteIds[$host] ?? null;
             if (! $siteId) {
@@ -45,10 +47,24 @@ class CrawlerLogParser
                 if (! preg_match($def['ua'], $ua)) {
                     continue;
                 }
-                $date = date('Y-m-d', strtotime(str_replace('/', ' ', preg_replace('/:/', ' ', $time, 1))) ?: time());
+                $at = strtotime(str_replace('/', ' ', preg_replace('/:/', ' ', $time, 1))) ?: time();
+                $date = date('Y-m-d', $at);
                 $key = "{$siteId}|{$date}|{$bot}";
                 $agg[$key] ??= ['hits' => 0, 'fake_hits' => 0, 'errors_4xx' => 0, 'errors_5xx' => 0];
-                if (! $this->verified($ip, $def['hosts'])) {
+                $verified = $this->verified($ip, $def['hosts']);
+                // The request itself, for the visit list behind the counts.
+                $parts = explode(' ', $request, 3);
+                $visits[] = [
+                    'site_id' => $siteId, 'bot' => $bot, 'verified' => $verified, 'ip' => mb_substr($ip, 0, 45),
+                    'method' => isset($parts[1]) ? mb_substr($parts[0], 0, 10) : null, 'path' => mb_substr($parts[1] ?? $request, 0, 1000),
+                    'status' => (int) $status, 'bytes' => ctype_digit($bytes) ? (int) $bytes : 0,
+                    'user_agent' => mb_substr($ua, 0, 500), 'visited_at' => date('Y-m-d H:i:s', $at),
+                ];
+                if (count($visits) >= 500) {
+                    CrawlerVisit::insert($visits);
+                    $visits = [];
+                }
+                if (! $verified) {
                     $agg[$key]['fake_hits']++;
                     break;
                 }
@@ -59,6 +75,9 @@ class CrawlerLogParser
         }
         $offset = ftell($fh);
         fclose($fh);
+        if ($visits !== []) {
+            CrawlerVisit::insert($visits);
+        }
 
         foreach ($agg as $key => $counts) {
             [$siteId, $date, $bot] = explode('|', $key);

@@ -38,9 +38,9 @@ class RegistrarAccountResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = '站点';
 
-    protected static ?string $modelLabel = '域名商账户';
+    protected static ?string $modelLabel = '域名账户';
 
-    protected static ?string $pluralModelLabel = '域名商账户';
+    protected static ?string $pluralModelLabel = '域名账户';
 
     protected static ?int $navigationSort = 3;
 
@@ -85,7 +85,7 @@ class RegistrarAccountResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->emptyStateHeading('还没有域名商账户')
+            ->emptyStateHeading('还没有域名账户')
             ->emptyStateDescription('添加 NameSilo、GoDaddy、Namecheap 等账户的 API 信息后，在「域名管理」可一键把域名加到 Cloudflare 并改好 NS。')
             ->columns([
                 TextColumn::make('provider')->label('域名商')->badge()->formatStateUsing(fn (string $state) => Registrars::options()[$state] ?? $state),

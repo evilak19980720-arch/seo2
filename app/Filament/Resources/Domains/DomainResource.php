@@ -104,7 +104,7 @@ class DomainResource extends Resource
                 TernaryFilter::make('bound')->label('绑定网站')->trueLabel('已绑定')->falseLabel('未绑定')
                     ->queries(true: fn ($query) => $query->whereHas('site'), false: fn ($query) => $query->whereDoesntHave('site')),
                 SelectFilter::make('cf_status')->label('Cloudflare 状态')->options(self::CF_STATUS),
-                SelectFilter::make('registrar_account_id')->label('域名商账户')->options(fn () => RegistrarAccount::orderBy('id')->get()->mapWithKeys(fn ($a) => [$a->id => $a->label()])->all()),
+                SelectFilter::make('registrar_account_id')->label('域名账户')->options(fn () => RegistrarAccount::orderBy('id')->get()->mapWithKeys(fn ($a) => [$a->id => $a->label()])->all()),
             ])
             ->recordActions([
                 Action::make('dns')->label('解析')->icon(Heroicon::OutlinedListBullet)
@@ -114,7 +114,7 @@ class DomainResource extends Resource
                     ->visible(fn (Domain $record) => $record->cf_status === 'pending' && self::registrarAccounts())
                     ->modalDescription('在域名商那里把这个域名的 DNS 服务器改成 Cloudflare 分配的 NS。')
                     ->schema(fn (Domain $record) => [
-                        Select::make('account')->label('域名商账户')->options(self::registrarAccounts())->required()->native(false)
+                        Select::make('account')->label('域名账户')->options(self::registrarAccounts())->required()->native(false)
                             ->default($record->registrar_account_id ?: array_key_first(self::registrarAccounts())),
                     ])
                     ->action(function (array $data, Domain $record) {
@@ -202,11 +202,11 @@ class DomainResource extends Resource
             ->modalDescription('选中的域名会添加到 Cloudflare，并在域名商那里把 DNS 服务器（NS）改成 Cloudflare 分配的 NS。NS 生效一般几分钟到几小时，生效前显示「待修改 NS」，生效后自动签发证书。')
             ->modalWidth('3xl')
             ->schema([
-                Select::make('account')->label('域名商账户')->options(fn () => self::registrarAccounts())->required()->native(false)
+                Select::make('account')->label('域名账户')->options(fn () => self::registrarAccounts())->required()->native(false)
                     ->default(fn () => array_key_first(self::registrarAccounts()))
                     ->live()
                     ->afterStateUpdated(fn ($state, Set $set) => $set('domains', array_keys(self::registrarDomains((int) $state))))
-                    ->helperText(fn () => self::registrarAccounts() ? null : '还没有域名商账户，请先在「域名商账户」添加'),
+                    ->helperText(fn () => self::registrarAccounts() ? null : '还没有域名账户，请先在「域名账户」添加'),
                 // A long list of check boxes makes the page crawl: by default every listed domain is taken without showing them.
                 Toggle::make('all')->label(fn (Get $get) => '接入账户里全部未生效的域名（'.count(self::registrarDomains((int) $get('account'))).' 个）')
                     ->default(fn () => count(self::registrarDomains((int) array_key_first(self::registrarAccounts()))) > self::LIST_LIMIT)->live()
@@ -230,7 +230,7 @@ class DomainResource extends Resource
                 $names = collect($picked)->merge(preg_split('/[\s,]+/', (string) ($data['more'] ?? ''), -1, PREG_SPLIT_NO_EMPTY))
                     ->map(fn ($n) => Domain::normalize($n))->unique()->values();
                 if (! $account || $names->isEmpty()) {
-                    Notification::make()->warning()->title($account ? '没有选择域名' : '请选择域名商账户')->send();
+                    Notification::make()->warning()->title($account ? '没有选择域名' : '请选择域名账户')->send();
 
                     return;
                 }

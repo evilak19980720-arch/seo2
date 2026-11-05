@@ -14,6 +14,9 @@ class AdminMenu
     /** The default menu groups, in their order. */
     public const GROUPS = ['站点', '游戏', '内容', '变现', 'AI', '系统'];
 
+    /** Shown names of the groups whose key differs from the name (user 2026-11-05: 游戏 → 游戏素材). */
+    public const GROUP_NAMES = ['游戏' => '游戏素材'];
+
     protected static bool $raw = false;
 
     /** Run without the edited names (to read each item's defaults). */
@@ -43,7 +46,8 @@ class AdminMenu
         $group = self::config()['items'][$class]['group'] ?? null;
         $group = filled($group) ? $group : $default;
 
-        return is_string($group) ? self::groupLabel($group) : $group;
+        // Defaults keep the group key (游戏), the shown menu gets its name (游戏素材).
+        return is_string($group) && ! self::$raw ? self::groupLabel($group) : $group;
     }
 
     public static function sort(string $class, ?int $default): ?int
@@ -56,6 +60,6 @@ class AdminMenu
     /** A group's shown name ("系统" may be renamed "系统设置"). */
     public static function groupLabel(string $group): string
     {
-        return filled($v = self::config()['groups'][$group] ?? null) ? $v : $group;
+        return filled($v = self::config()['groups'][$group] ?? null) ? $v : (self::GROUP_NAMES[$group] ?? $group);
     }
 }

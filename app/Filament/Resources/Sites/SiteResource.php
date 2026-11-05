@@ -85,15 +85,9 @@ class SiteResource extends Resource
                 SelectFilter::make('locale')->label('语言')->options(config('locales.languages')),
             ])
             ->recordActions([
-                Action::make('rebuild')->label('更新')->icon(Heroicon::OutlinedArrowPath)
-                    ->visible(fn (Site $r) => in_array($r->status, [SiteStatus::Live, SiteStatus::Preview, SiteStatus::Paused], true))
-                    ->action(function (Site $r) {
-                        app(SiteManager::class)->rebuild($r);
-                        Notification::make()->success()->title('已加入重新渲染队列')->send();
-                    }),
+                // 更新 and 重新生成 live on the site's edit page only, out of reach of a stray click in the list (user 2026-11-05).
                 EditAction::make(),
                 ActionGroup::make([
-                    self::generateAction(),
                     Action::make('preview')->label('预览')->icon(Heroicon::OutlinedEye)
                         ->url(fn (Site $r) => route('site.preview', $r), shouldOpenInNewTab: true)
                         ->visible(fn (Site $r) => $r->built_at !== null),
@@ -107,8 +101,12 @@ class SiteResource extends Resource
                     Action::make('resume')->label('启用')->icon(Heroicon::OutlinedPlay)->color('success')
                         ->visible(fn (Site $r) => $r->status === SiteStatus::Paused || ($r->status === SiteStatus::Live && $r->auto_publish_paused))
                         ->action(fn (Site $r) => app(SiteManager::class)->resume($r)),
-                    Action::make('siteSearch')->label('site: 查询')->icon(Heroicon::OutlinedMagnifyingGlass)
-                        ->url(fn (Site $r) => 'https://www.google.com/search?q='.urlencode('site:'.$r->domain->name), shouldOpenInNewTab: true),
+                    Action::make('googleIndex')->label('谷歌收录')->icon(Heroicon::OutlinedMagnifyingGlass)
+                        ->visible(fn (Site $r) => $r->domain !== null)
+                        ->url(fn (Site $r) => 'https://www.google.com/search?q='.urlencode('site:'.$r->domain?->name), shouldOpenInNewTab: true),
+                    Action::make('bingIndex')->label('Bing收录')->icon(Heroicon::OutlinedMagnifyingGlass)
+                        ->visible(fn (Site $r) => $r->domain !== null)
+                        ->url(fn (Site $r) => 'https://www.bing.com/search?q='.urlencode('site:'.$r->domain?->name), shouldOpenInNewTab: true),
                     self::deleteAction(),
                 ]),
             ])
@@ -153,6 +151,18 @@ class SiteResource extends Resource
                 ]);
                 Notification::make()->{$ref ? 'success' : 'danger'}()->title($ref ? '参考网站可以读取' : '参考网站读取失败')
                     ->body(new HtmlString(collect($lines)->map(fn ($l) => e($l))->implode('<br>')))->persistent()->send();
+            });
+    }
+
+    /** Renders the pages again from the saved content (no AI). */
+    public static function rebuildAction(): Action
+    {
+        return Action::make('rebuild')->label('更新')->icon(Heroicon::OutlinedArrowPath)
+            ->visible(fn (Site $record) => in_array($record->status, [SiteStatus::Live, SiteStatus::Preview, SiteStatus::Paused], true))
+            ->requiresConfirmation()->modalDescription('按已保存的内容重新渲染全部页面，不调用 AI。')
+            ->action(function (Site $record) {
+                app(SiteManager::class)->rebuild($record);
+                Notification::make()->success()->title('已加入重新渲染队列')->send();
             });
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\LibraryProviders;
 
+use App\Filament\Concerns\EditableNavigation;
 use App\Filament\Resources\LibraryProviders\Pages\ManageLibraryProviders;
 use App\Models\LibraryGame;
 use App\Models\LibraryProvider;
@@ -23,6 +24,8 @@ use UnitEnum;
 /** 厂商库: providers of the game library; sites that draw library games get these providers' pages. */
 class LibraryProviderResource extends Resource
 {
+    use EditableNavigation;
+
     protected static ?string $model = LibraryProvider::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingOffice2;
@@ -33,7 +36,7 @@ class LibraryProviderResource extends Resource
 
     protected static ?string $modelLabel = '厂商';
 
-    protected static ?string $pluralModelLabel = '厂商库';
+    protected static ?string $pluralModelLabel = '厂商列表';
 
     public static function form(Schema $schema): Schema
     {
@@ -53,7 +56,7 @@ class LibraryProviderResource extends Resource
                 ImageColumn::make('logo')->label('')->disk(Media::DISK),
                 TextColumn::make('name')->label('厂商')->searchable()->sortable(),
                 TextColumn::make('data.founded')->label('成立年份'),
-                TextColumn::make('library_games')->label('游戏库里的游戏')
+                TextColumn::make('library_games')->label('游戏列表里的游戏')
                     ->state(fn (LibraryProvider $r) => LibraryGame::where('provider', $r->name)->count()),
             ])
             ->recordActions([EditAction::make()->mutateDataUsing(fn (array $data) => $data + ['key' => LibraryGame::keyFor((string) $data['name']), 'source' => 'manual'])])

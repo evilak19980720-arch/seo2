@@ -28,9 +28,9 @@ class AlertResource extends Resource
 
     protected static ?int $navigationSort = 3;
 
-    protected static ?string $modelLabel = '告警';
+    protected static ?string $modelLabel = '系统提醒';
 
-    protected static ?string $pluralModelLabel = '告警';
+    protected static ?string $pluralModelLabel = '系统提醒';
 
     public static function getNavigationBadge(): ?string
     {

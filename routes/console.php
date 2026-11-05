@@ -9,6 +9,7 @@ use App\Models\AiUsageLog;
 use App\Models\Alert;
 use App\Models\AnalyticsCache;
 use App\Models\ArticleTask;
+use App\Models\CrawlerVisit;
 use App\Models\Domain;
 use App\Models\GenerationTask;
 use App\Models\LibraryGame;
@@ -175,6 +176,8 @@ Schedule::command('stats:analytics')->dailyAt('06:00');
 Schedule::command('content:health')->dailyAt('07:00')->withoutOverlapping();
 Schedule::command('domains:activate')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('stats:crawlers')->everyTenMinutes()->withoutOverlapping();
+// Crawler visit details are kept 30 days (the daily counts stay).
+Schedule::call(fn () => CrawlerVisit::where('visited_at', '<', now()->subDays(30))->delete())->daily();
 Schedule::command('alerts:check')->dailyAt('08:00');
 Schedule::command('model:prune', ['--model' => [ArticleTask::class]])->dailyAt('04:00');
 

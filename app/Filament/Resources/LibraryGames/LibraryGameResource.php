@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\LibraryGames;
 
+use App\Filament\Concerns\EditableNavigation;
 use App\Filament\Resources\LibraryGames\Pages\CreateLibraryGame;
 use App\Filament\Resources\LibraryGames\Pages\EditLibraryGame;
 use App\Filament\Resources\LibraryGames\Pages\ListLibraryGames;
@@ -29,6 +30,8 @@ use UnitEnum;
 /** 游戏库: games shared by all sites; sites with too few reference games draw from it. */
 class LibraryGameResource extends Resource
 {
+    use EditableNavigation;
+
     protected static ?string $model = LibraryGame::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPuzzlePiece;
@@ -39,7 +42,7 @@ class LibraryGameResource extends Resource
 
     protected static ?string $modelLabel = '游戏';
 
-    protected static ?string $pluralModelLabel = '游戏库';
+    protected static ?string $pluralModelLabel = '游戏列表';
 
     public const SOURCES = ['reference' => '参考网站采集', 'ai' => 'AI 补充', 'manual' => '手动添加', 'import' => 'JSON 导入'];
 
@@ -50,7 +53,7 @@ class LibraryGameResource extends Resource
                 TextInput::make('title')->label('游戏名称')->required()->maxLength(120)
                     ->rule(fn (?LibraryGame $record) => function (string $attribute, $value, \Closure $fail) use ($record) {
                         if (LibraryGame::where('key', LibraryGame::keyFor((string) $value))->when($record, fn ($q) => $q->whereKeyNot($record->id))->exists()) {
-                            $fail('游戏库里已有这款游戏');
+                            $fail('游戏列表里已有这款游戏');
                         }
                     }),
                 TextInput::make('provider')->label('供应商')->maxLength(80),

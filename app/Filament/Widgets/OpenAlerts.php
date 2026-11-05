@@ -17,7 +17,7 @@ class OpenAlerts extends TableWidget
     public function table(Table $table): Table
     {
         return $table
-            ->heading('未处理告警')
+            ->heading('未处理的系统提醒')
             ->query(Alert::query()->whereNull('resolved_at')->with('site')->latest())
             ->columns([
                 TextColumn::make('level')->label('级别')->badge()->color(fn ($state) => $state === 'danger' ? 'danger' : 'warning'),
@@ -29,6 +29,6 @@ class OpenAlerts extends TableWidget
                 Action::make('resolve')->label('标记已处理')->action(fn (Alert $record) => $record->update(['resolved_at' => now()])),
             ])
             ->paginated([5, 10])
-            ->emptyStateHeading('没有未处理的告警');
+            ->emptyStateHeading('没有未处理的系统提醒');
     }
 }
