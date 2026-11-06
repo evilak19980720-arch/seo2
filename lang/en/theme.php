@@ -35,7 +35,7 @@ return [
     'advertisement' => 'Advertisement',
     'get_started' => 'Get started',
     'see_also' => 'See also',
-    'responsible_notice' => '18+ only. Play for fun and take breaks; no real-money gambling on this site.',
+    'responsible_notice' => '18+ only. Play for fun and take breaks.',
     'blog_description' => 'News, guides and tips about :brand: updates, how-tos and answers to common questions.',
     'view_all' => 'View all',
     'child_grid' => 'Explore',

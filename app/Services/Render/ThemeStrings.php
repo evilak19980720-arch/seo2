@@ -50,6 +50,9 @@ class ThemeStrings
         self::$loaded[$lang] = true;
         $data = is_file(self::file($lang)) ? json_decode((string) file_get_contents(self::file($lang)), true) : null;
         if (is_array($data['strings'] ?? null)) {
+            // Only strings the English source still has: a wording taken out there (e.g. a dropped
+            // sentence of the footer notice) must disappear from every translated language too.
+            $data['strings'] = array_intersect_key($data['strings'], self::source());
             Lang::addLines(collect($data['strings'])->mapWithKeys(fn ($v, $k) => [str_starts_with($k, 'variants.') ? $k : "theme.{$k}" => $v])->all(), $lang);
         }
     }

@@ -9,6 +9,7 @@ use App\Models\Site;
 use App\Services\Ai\AiManager;
 use App\Services\Ai\AiResponse;
 use App\Services\Content\LanguageDetector;
+use App\Services\Content\LanguageFixer;
 use App\Services\Content\SeoRules;
 use App\Services\Render\HtmlSanitizer;
 use App\Services\Render\SeoHead;
@@ -249,9 +250,23 @@ class SiteDataGenerator
         $factsLower = mb_strtolower($facts);
         $kept = collect();
         $slugs = [];
-        foreach (array_slice(array_filter($items, 'is_array'), 0, self::MAX_ITEMS[$collection]) as $i => $item) {
+        $items = array_values(array_slice(array_filter($items, 'is_array'), 0, self::MAX_ITEMS[$collection]));
+        // Game and provider titles are names; every other title (promotions, events, notices, news) is
+        // copy and must be in the site's language, and so must its address.
+        $retitled = [];
+        if (! in_array($collection, ['game', 'provider'], true) && $items !== []) {
+            $titles = array_map(fn ($item) => Str::limit(trim(strip_tags((string) ($item['title'] ?? ''))), 120, ''), $items);
+            $fixed = app(LanguageFixer::class)->fix($site, $titles);
+            foreach ($fixed as $i => $title) {
+                if ($title !== $titles[$i] && trim($title) !== '') {
+                    $items[$i]['title'] = $title;
+                    $retitled[$i] = true;
+                }
+            }
+        }
+        foreach ($items as $i => $item) {
             $title = Str::limit(trim(strip_tags((string) ($item['title'] ?? ''))), 120, '');
-            $slug = Str::slug((string) ($item['slug'] ?? '')) ?: Str::slug($title);
+            $slug = (isset($retitled[$i]) ? '' : Str::slug((string) ($item['slug'] ?? ''))) ?: Str::slug($title);
             if ($title === '' || $slug === '' || isset($slugs[$slug])) {
                 continue;
             }

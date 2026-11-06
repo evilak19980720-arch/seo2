@@ -75,7 +75,8 @@ class ThemeContext
         ThemeStrings::load($this->lang);
         // Pages of types the site no longer has wait for the next generation to be removed.
         $types = $site->typeConfig()['pages'];
-        $this->pages = $site->pages()->get()->filter(fn (Page $p) => isset($types[$p->type]))->keyBy('type');
+        // Pages of a new site that are due later (released in batches) do not exist yet: not built, linked or listed.
+        $this->pages = $site->pages()->get()->filter(fn (Page $p) => isset($types[$p->type]) && $p->isReleased())->keyBy('type');
 
         $config = $site->design_config ?: DefaultDesign::make($site->domain_id ?? $site->id, $site->typeConfig());
         $this->design = self::withLatestArticles((new DesignConfigValidator)->validate($config, $site->typeConfig()));
@@ -146,6 +147,8 @@ class ThemeContext
                 $pieces[] = is_array($part) ? $pick(array_filter($part, 'is_string'), '|'.$i) : null;
             }
             $text = in_array(null, $pieces, true) ? null : trim(implode(' ', array_filter($pieces, fn ($p) => trim($p) !== '')));
+            // A sentence whose last piece was dropped (older translations end in ";" or ",") still ends properly.
+            $text = is_string($text) ? preg_replace_callback('/\s*([;,；，、])\s*$/u', fn ($m) => strlen($m[1]) > 1 ? '。' : '.', $text) : null;
         } elseif (is_array($options) && count($options) > 1) {
             $text = $pick(array_filter($options, 'is_string'), '');
         }

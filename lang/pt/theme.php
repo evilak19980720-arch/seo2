@@ -35,7 +35,7 @@ return [
     'advertisement' => 'Publicidade',
     'get_started' => 'Começar',
     'see_also' => 'Veja também',
-    'responsible_notice' => 'Apenas para maiores de 18 anos. Jogue por diversão e faça pausas; este site não oferece apostas com dinheiro real.',
+    'responsible_notice' => 'Apenas para maiores de 18 anos. Jogue por diversão e faça pausas.',
     'blog_description' => 'Novidades, guias e dicas sobre :brand: atualizações, tutoriais e respostas às dúvidas mais comuns.',
     'view_all' => 'Ver tudo',
     'child_grid' => 'Explore',

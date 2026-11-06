@@ -9,7 +9,7 @@ use App\Services\Render\SiteRenderer;
 use App\Services\Render\StaticSiteBuilder;
 
 /**
- * Each site's own URL words (config/url_slugs.php), so thousands of sites do
+ * Each site's own URL words (config/url_slugs.php plus the spare words in UrlWords), so thousands of sites do
  * not share one path layout: page slugs, where detail pages live, the article
  * section, its paging word and where single articles live. Stored on the site
  * (sites.url_scheme) once and kept; a site without one keeps the classic paths
@@ -63,15 +63,14 @@ class UrlScheme
             return false;
         }
         $lang = $site->language();
-        $pools = config('url_slugs');
         $scheme = [
-            'blog' => self::draw($site, 'blog', $pools['blog'][$lang] ?? ['blog']) ?? 'blog',
-            'paging' => self::draw($site, 'paging', $pools['paging'][$lang] ?? ['page']) ?? 'page',
-            'article' => self::draw($site, 'article', $pools['article'][$lang] ?? [null]),
+            'blog' => self::draw($site, 'blog', UrlWords::pool('blog', $lang) ?? ['blog']) ?? 'blog',
+            'paging' => self::draw($site, 'paging', UrlWords::pool('paging', $lang) ?? ['page']) ?? 'page',
+            'article' => self::draw($site, 'article', UrlWords::pool('article', $lang) ?? [null]),
             'detail' => [],
         ];
-        foreach ((array) ($pools['detail'] ?? []) as $collection => $byLang) {
-            $scheme['detail'][$collection] = self::draw($site, 'detail.'.$collection, $byLang[$lang] ?? [null]);
+        foreach (array_keys((array) config('url_slugs.detail', [])) as $collection) {
+            $scheme['detail'][$collection] = self::draw($site, 'detail.'.$collection, UrlWords::pool('detail.'.$collection, $lang) ?? [null]);
         }
         $site->forceFill(['url_scheme' => $scheme])->save();
         self::forget($site->id);
@@ -152,7 +151,6 @@ class UrlScheme
         }
         $taken = $site->pages()->pluck('slug')->map(fn ($s) => explode('/', (string) $s)[0])->filter()->flip()->all();
         $lang = $site->language();
-        $pools = config('url_slugs');
         $free = function (?string $word, array $pool) use (&$taken): ?string {
             foreach (array_merge([$word], $pool) as $candidate) {
                 if ($candidate === null) {
@@ -167,7 +165,7 @@ class UrlScheme
 
             return null;
         };
-        $scheme['blog'] = $free($scheme['blog'] ?? 'blog', array_merge($pools['blog'][$lang] ?? [], ['blog', 'news', 'posts'])) ?? 'articles-'.$site->id;
+        $scheme['blog'] = $free($scheme['blog'] ?? 'blog', array_merge(UrlWords::pool('blog', $lang) ?? [], ['blog', 'news', 'posts'])) ?? 'articles-'.$site->id;
         $scheme['article'] = isset($scheme['article']) ? $free($scheme['article'], []) : null;
         foreach ((array) ($scheme['detail'] ?? []) as $collection => $word) {
             $scheme['detail'][$collection] = $word !== null ? $free($word, []) : null;
@@ -186,7 +184,7 @@ class UrlScheme
      */
     public static function pageSlug(Site $site, string $type, string $default, ?string $current, array $used): string
     {
-        $pool = config("url_slugs.pages.{$type}.".$site->language());
+        $pool = UrlWords::pool("pages.{$type}", $site->language());
         if (! self::enabled() || ! is_array($pool) || $pool === []) {
             return $default;
         }

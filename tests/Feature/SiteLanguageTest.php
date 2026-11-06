@@ -58,7 +58,7 @@ class SiteLanguageTest extends TestCase
         $this->assertStringContainsString('<html lang="fil-PH">', $home);
         $this->assertStringContainsString('Isalin ', $home, 'menus and labels use the translated strings');
 
-        // The fake AI writes the pages in Portuguese: flagged, retried and kept out of the index.
+        // The fake AI writes the pages in Portuguese: flagged, retried and kept out of menus and the sitemap.
         $this->assertTrue((bool) $site->pages()->where('type', 'guide')->value('noindex'));
     }
 
