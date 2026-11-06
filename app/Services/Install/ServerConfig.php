@@ -35,7 +35,7 @@ server {
 
     root {$public};
     index index.php;
-    client_max_body_size 50m;
+    client_max_body_size 120m;
 
     location ^~ /_theme/ { alias {$public}/theme/; expires 1y; add_header Cache-Control "public, immutable"; }
     location / { try_files \$uri \$uri/ /index.php?\$query_string; }

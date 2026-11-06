@@ -34,9 +34,12 @@ class GameLibrary
      * Imports a catalogue file (games and providers with their pictures embedded as data URIs), e.g.
      * the one the gambl.com collector writes. Known games are updated; pictures are stored once.
      *
+     * $onlyNew adds only games and providers the library does not have yet and leaves existing
+     * rows (admin edits, deletions are not re-added by key alone) untouched.
+     *
      * @return array{games: int, providers: int, pictures: int}
      */
-    public function import(array $file): array
+    public function import(array $file, bool $onlyNew = false): array
     {
         $count = ['games' => 0, 'providers' => 0, 'pictures' => 0];
         $picture = function (mixed $uri, string $name) use (&$count): ?string {
@@ -67,7 +70,7 @@ class GameLibrary
         foreach (array_filter((array) ($file['providers'] ?? []), 'is_array') as $item) {
             $name = $text($item['name'] ?? '', 80);
             $key = LibraryGame::keyFor($name);
-            if (mb_strlen($key) < 2) {
+            if (mb_strlen($key) < 2 || ($onlyNew && LibraryProvider::where('key', $key)->exists())) {
                 continue;
             }
             $row = LibraryProvider::firstOrNew(['key' => $key]);
@@ -80,7 +83,7 @@ class GameLibrary
         foreach (array_filter((array) ($file['games'] ?? []), 'is_array') as $item) {
             $title = $text($item['title'] ?? '');
             $key = LibraryGame::keyFor($title);
-            if (mb_strlen($key) < 3) {
+            if (mb_strlen($key) < 3 || ($onlyNew && LibraryGame::where('key', $key)->exists())) {
                 continue;
             }
             $shots = array_values(array_filter(array_map(fn ($uri) => $picture($uri, $title.'-shot'), array_slice((array) ($item['screenshots'] ?? []), 0, 4))));

@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
   | sudo ADMIN_DOMAIN=admin.example.com ADMIN_USER=admin CF_API_TOKEN=xxxx CF_ONLY=yes bash
 ```
 
-其他可用变量：`CF_ACCOUNT_ID`、`TIMEZONE`、`INSTALL_LIGHTHOUSE=no`、`BRANCH`、`APP_DIR`。
+其他可用变量：`CF_ACCOUNT_ID`、`TIMEZONE`、`GAME_DATA`（额外导入的游戏资料，文件路径或网址，多个用空格分隔）、`INSTALL_LIGHTHOUSE=no`、`BRANCH`、`APP_DIR`。
 
 装完会打印后台地址、管理员密码、数据库和 Redis 密码，同时保存在 `/root/site-network.txt`（仅 root 可读）。安装全程日志在 `/var/log/site-network-install.log`。中途失败可以直接重跑，已生成的密码会沿用。
 
@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 | 配置 | PHP（内存、上传、opcache、FPM 进程数按内存计算）；MySQL 与 Redis 只监听本机并设密码 |
 | 代码 | 克隆到 `/var/www/site-network`，`composer install`，生成 `APP_KEY` |
 | 验收工具 | Node 22、Lighthouse、Chrome 与 chrome-headless-shell（`/opt/chrome`） |
-| 初始化 | `php artisan app:install --config=...`：写 `.env`、迁移、默认提示词、默认游戏库（200 款游戏、6 家厂商）、管理员、全局配置 |
+| 初始化 | `php artisan app:install --config=...`：写 `.env`、迁移、默认提示词、默认游戏库（仓库自带的游戏资料包：`database/data/game-library.json.gz` 和 `database/data/game-library/` 目录）、管理员、全局配置 |
 | 证书 | 后台域名的 Cloudflare Origin 证书（或自签） |
 | Nginx | 后台域名走 PHP，品牌域名直接读静态文件；Cloudflare 真实 IP |
 | 守护进程 | Supervisor：`generation` 队列（建站）与 `content,default` 队列（文章、重建），进程数按 CPU/内存计算 |
@@ -68,6 +68,7 @@ curl -fsSL https://raw.githubusercontent.com/evilak19980720-arch/seo2/claude/sit
 | `sudo sitectl doctor` | 体检：服务、队列、数据库、Redis、计划任务、证书、Lighthouse、磁盘、备份，给出修复命令 |
 | `sudo sitectl domain <域名>` | 后台从 IP 换到域名（或换成另一个域名），自动配证书和 Nginx |
 | `sudo sitectl cert [域名]` | 签发 Cloudflare Origin 证书（默认后台域名）并重载 Nginx |
+| `sudo sitectl games-import <文件或网址>...` | 把采集的游戏资料（`.json` / `.json.gz`）导入游戏库；加 `--only-new` 只补游戏库里没有的游戏 |
 | `sudo sitectl cf-ips` | 更新 Cloudflare 回源 IP（已每周自动执行） |
 | `sitectl artisan <参数>` | 以 www-data 身份执行 artisan，如 `sitectl artisan queue:failed`、`sitectl artisan sites:rebuild example.com` |
 

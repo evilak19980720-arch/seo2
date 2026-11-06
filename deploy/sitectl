@@ -22,6 +22,12 @@ ensure_packages() {
   for pkg in poppler-utils; do
     dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "ok installed" || missing+=("$pkg")
   done
+  # 后台可上传 100 MB 的游戏资料 JSON：旧服务器的 PHP 上传上限 50M 改成 120M
+  local ini
+  for ini in /etc/php/$PHP_VER/fpm/conf.d/99-site-network.ini /etc/php/$PHP_VER/cli/conf.d/99-site-network.ini; do
+    [ -f "$ini" ] && sed -i -E 's/^(upload_max_filesize|post_max_size) = 50M/\1 = 120M/' "$ini"
+  done
+  sed -i 's/client_max_body_size 50m;/client_max_body_size 120m;/' /etc/nginx/nginx.conf 2>/dev/null || true
   [ ${#missing[@]} -eq 0 ] && return
   echo "==> 安装新依赖：${missing[*]}"
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}" >/dev/null || echo "    安装失败，可稍后手动：apt-get install ${missing[*]}"
@@ -46,6 +52,23 @@ set_env() { # set_env KEY value
   if grep -q "^$1=" "$env"; then sed -i "s|^$1=.*|$1=$2|" "$env"; else echo "$1=$2" >> "$env"; fi
 }
 
+# 导入游戏资料：本地文件先复制到 www-data 能读的地方
+cmd_games_import() {
+  need_root games-import
+  [ $# -gt 0 ] || { echo "用法：sitectl games-import <文件或网址>... [--only-new]"; exit 1; }
+  local tmp="$APP_HOME/import" args=() f
+  mkdir -p "$tmp"
+  for f in "$@"; do
+    if [[ "$f" == --* || "$f" =~ ^https?:// ]]; then args+=("$f")
+    elif [ -f "$f" ]; then cp "$f" "$tmp/" && args+=("$tmp/$(basename "$f")")
+    else echo "找不到文件：$f"; exit 1; fi
+  done
+  chown -R "$APP_USER:$APP_USER" "$tmp"
+  artisan games:import "${args[@]}"; local rc=$?
+  rm -rf "$tmp"
+  return $rc
+}
+
 usage() {
   cat <<EOF
 用法：sitectl <命令>
@@ -57,6 +80,7 @@ usage() {
   backup            立即备份数据库、站点文件和 .env
   restore <文件>    从 backup 生成的数据库备份恢复（会先自动再备份一次）
   doctor            体检并给出修复建议
+  games-import <文件或网址>...  把采集的游戏资料（.json / .json.gz）导入游戏库；加 --only-new 只补新游戏
   domain <域名>     把后台从服务器 IP 换到域名（或换成另一个域名），自动配证书和 Nginx
   cert [域名]       为域名签发 Cloudflare Origin 证书并重载 Nginx（默认后台域名）
   cf-ips            更新 Cloudflare 回源 IP（真实 IP 与防火墙）
@@ -295,6 +319,7 @@ case "${1:-}" in
   cert)    shift; cmd_cert "$@" ;;
   domain)  shift; cmd_domain "$@" ;;
   cf-ips)  cmd_cf_ips ;;
+  games-import) shift; cmd_games_import "$@" ;;
   artisan) shift; artisan "$@" ;;
   version) git -C "$APP_DIR" log --oneline -1 ;;
   *) usage ;;
