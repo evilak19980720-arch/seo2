@@ -11,6 +11,7 @@
 #   ADMIN_DOMAIN  ADMIN_USER(admin)  CF_API_TOKEN  CF_ACCOUNT_ID  TIMEZONE(默认跟随系统)
 #   CF_ONLY=yes|no（80/443 只放行 Cloudflare；用 IP 时固定 no，用域名时默认 yes）  INSTALL_LIGHTHOUSE=yes|no（默认 yes）
 #   REPO  BRANCH  APP_DIR(/var/www/site-network)
+#   GAME_DATA="文件或网址 ..."  额外导入的游戏资料（.json / .json.gz，可多个，空格分隔）；仓库自带的资料包总会导入
 set -Eeuo pipefail
 
 REPO=${REPO:-https://github.com/evilak19980720-arch/seo2.git}
@@ -87,6 +88,7 @@ SYS_TZ=$(timedatectl show -p Timezone --value 2>/dev/null || true)
 SYS_TZ=${SYS_TZ:-UTC}
 ask TIMEZONE "系统时区（直接回车跟随系统，例如 Asia/Shanghai、America/Sao_Paulo）" "$SYS_TZ"
 [ -f "/usr/share/zoneinfo/$TIMEZONE" ] || [ ! -d /usr/share/zoneinfo ] || die "时区不存在：$TIMEZONE（格式如 Asia/Shanghai，可用 timedatectl list-timezones 查看）"
+ask GAME_DATA "额外导入的游戏资料：文件路径或网址，多个用空格分隔（可回车跳过）"
 if [ "$USE_IP" = yes ]; then
   CF_ONLY=no   # 直接用 IP 访问后台，不能只放行 Cloudflare
 else
@@ -416,6 +418,12 @@ BACKUP_KEEP_DAYS=7
 EOF
 chmod 755 "$APP_DIR/deploy/sitectl"
 ln -sf "$APP_DIR/deploy/sitectl" /usr/local/bin/sitectl
+
+if [ -n "${GAME_DATA:-}" ]; then
+  step "导入游戏资料"
+  # shellcheck disable=SC2086
+  sitectl games-import $GAME_DATA || info "部分资料没有导入成功，装好后可再执行：sitectl games-import <文件或网址>"
+fi
 
 # ---------------------------------------------------------------- 10. 完成
 sleep 3

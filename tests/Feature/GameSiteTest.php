@@ -638,6 +638,14 @@ class GameSiteTest extends TestCase
             LibraryGame::first()->update(['title' => 'Sweet Bonanza (edited)']);
             $this->seed(GameLibrarySeeder::class);
             $this->assertSame(['Sweet Bonanza (edited)'], LibraryGame::pluck('title')->all(), 're-seeding leaves an existing library alone');
+
+            // A new or changed pack only adds the games the library lacks; edits stay.
+            file_put_contents($file, gzencode(json_encode(['providers' => [['name' => 'JILI']],
+                'games' => [['title' => 'Sweet Bonanza', 'rtp' => '90%'], ['title' => 'Fortune Gems', 'provider' => 'JILI']]])));
+            $this->seed(GameLibrarySeeder::class);
+            $this->assertSame(['Fortune Gems', 'Sweet Bonanza (edited)'], LibraryGame::orderBy('title')->pluck('title')->all());
+            $this->assertSame('96.48%', LibraryGame::where('title', 'Sweet Bonanza (edited)')->first()->data['rtp']);
+            $this->assertSame(['JILI', 'Pragmatic Play'], LibraryProvider::orderBy('name')->pluck('name')->all());
         } finally {
             GameLibrarySeeder::$path = '';
             unlink($file);
