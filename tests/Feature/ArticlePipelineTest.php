@@ -22,8 +22,10 @@ class ArticlePipelineTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function liveSite()
+    protected function liveSite(bool $staged = false)
     {
+        // These tests are about the pipeline; the spacing of a new site's first weeks has its own test.
+        Settings::set('staged_weeks', $staged ? 6 : 0);
         $site = $this->makeSite(['domain' => 'galaxy.com.br', 'status' => SiteStatus::Live, 'launched_at' => now()]);
         app(SiteGenerator::class)->generatePages($site);
         app(StaticSiteBuilder::class)->buildAll($site->fresh());
@@ -120,6 +122,25 @@ class ArticlePipelineTest extends TestCase
         $site->update(['launched_at' => now()->subMonths(4)]);
         $this->assertSame(5, $scheduler->weeklyCap($site->fresh()));
         $this->assertNotNull($scheduler->publishNext($site->fresh()));
+    }
+
+    public function test_a_new_site_spaces_its_articles_over_the_first_weeks(): void
+    {
+        $this->fakeAi();
+        $site = $this->liveSite(staged: true);
+        $scheduler = app(PublishScheduler::class);
+
+        GenerateArticleJob::dispatchSync($site);
+        $task = ArticleTask::sole();
+        $this->assertSame(ArticleStatus::Queued, Article::find($task->article_id)->status, 'not published on launch day');
+        $this->assertStringContainsString('新站分批发布', $task->note);
+        $this->assertNull($scheduler->publishNext($site->fresh()));
+
+        $slot = $scheduler->nextSlot($site->fresh());
+        $this->assertNotNull($slot);
+        $this->assertTrue($slot->between(now()->addHours(30), now()->addHours(80)), 'about 168/3 hours apart, with some jitter');
+        $this->travelTo($slot->copy()->addMinute());
+        $this->assertNotNull($scheduler->publishNext($site->fresh()), 'goes out once its slot has come');
     }
 
     public function test_only_duplication_blocks_an_article(): void

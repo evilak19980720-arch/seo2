@@ -25,7 +25,6 @@ return [
     ]],
     'responsible_notice' => ['parts' => [
         ['Solo mayores de 18 años.', 'Contenido para mayores de 18 años.', 'Solo adultos (18+).', 'Prohibido para menores de 18 años.', 'Sitio dirigido a mayores de 18 años.', '+18.', 'Edad mínima: 18 años.', 'Solo para personas de 18 años o más.'],
-        ['Juega por diversión y haz pausas;', 'Juega con moderación y haz pausas;', 'Jugar debe ser divertido: fija límites y descansa;', 'Juega de forma responsable, como pasatiempo;', 'Haz pausas regulares y juega por ocio;', 'La diversión primero, con límites y pausas;', 'Fija un límite de tiempo y respétalo;', 'Juega con calma y para cuando deje de ser divertido;'],
-        ['este sitio no ofrece apuestas con dinero real.', 'no ofrecemos apuestas con dinero real.', 'este sitio no acepta apuestas con dinero real.', 'aquí no hay apuestas con dinero real.', 'este sitio no realiza apuestas con dinero real.', 'no aceptamos apuestas en dinero.', 'nada en este sitio implica apuestas con dinero real.', 'este no es un sitio de apuestas con dinero real.'],
+        ['Juega por diversión y haz pausas.', 'Juega con moderación y haz pausas.', 'Jugar debe ser divertido: fija límites y descansa.', 'Juega de forma responsable, como pasatiempo.', 'Haz pausas regulares y juega por ocio.', 'La diversión primero, con límites y pausas.', 'Fija un límite de tiempo y respétalo.', 'Juega con calma y para cuando deje de ser divertido.'],
     ]],
 ];

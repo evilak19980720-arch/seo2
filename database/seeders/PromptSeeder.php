@@ -257,6 +257,20 @@ GAMES (key => fields):
 
 Return JSON with the same keys and the same fields, each list keeping its number of items: {"<key>": {"themes": [], "mechanics": [], "series": "", "volatility": ""}} (only the fields given).
 TXT,
+            PromptType::LanguageFix->value => <<<'TXT'
+These texts are about to be published on the official website of {{product_name}}, which is written only in {{language}} for readers in {{country}}. Each text contains words or sentences in another language or script (listed under "foreign"). Rewrite each text completely in natural {{language}}, as a native speaker in {{country}} would write it: translate the foreign parts and keep the meaning, the length and the tone. Keep names exactly as they are (the brand {{product_name}}, game titles, provider names, well-known feature names players use in English such as "Megaways"). Replace any other brand's name or web address with {{product_name}}. Never add facts, never leave a word in another language or script, never add notes.
+TEXTS (key => {"text", "foreign"}):
+{{texts}}
+
+Return JSON with the same keys: {"<key>": "<the whole text in {{language}}>"}
+TXT,
+            PromptType::SlugWords->value => <<<'TXT'
+Give URL words (slugs) in {{language}} for the pages of a website, as people in {{country}} would read them in an address bar. For every page key below, list {{count}} different slugs that all fit that page: lower-case, words joined by "-", 1-4 words, only the letters a-z and digits (write the {{language}} words without accents or in their usual Latin transliteration), no brand names. Mix the obvious word with synonyms and short phrases so many websites can each use a different one. The English examples only show the meaning.
+PAGES (key => English examples):
+{{pages}}
+
+Return JSON: {"<key>": ["slug", "..."]}
+TXT,
             PromptType::UiTranslate->value => <<<'TXT'
 Translate these website interface strings from English into {{language}}, as a native speaker in {{country}} would write them on a polished website. Short labels stay short (menus, buttons); keep placeholders such as :site, :brand, :n and :name exactly as they are; keep HTML tags unchanged; translate everything else, never leave English words except product names.
 STRINGS (key => English):

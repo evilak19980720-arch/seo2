@@ -208,10 +208,17 @@ class SeoOptimizationTest extends TestCase
         $this->assertSame([], SchemaValidator::check($faq));
 
         $robots = file_get_contents("{$dir}/robots.txt");
-        $this->assertMatchesRegularExpression('/User-agent: OAI-SearchBot.*?Allow: \//s', $robots);
+        // Each site writes "allow all" its own way ("Allow: /" or an empty "Disallow:"), and may leave
+        // AI search bots to the "*" group; either way they may crawl.
+        $allowAll = '(?:Allow: \/|Disallow:[ \t]*(?:\n|$))';
+        if (str_contains($robots, 'OAI-SearchBot')) {
+            $this->assertMatchesRegularExpression("/User-agent: OAI-SearchBot\n(?:User-agent: [^\n]+\n)*{$allowAll}/", $robots);
+        } else {
+            $this->assertMatchesRegularExpression("/User-agent: \\*\n{$allowAll}/", $robots);
+        }
         $this->assertMatchesRegularExpression('/User-agent: GPTBot.*?Disallow: \/\n/s', $robots);
         $prefix = SiteRenderer::trackingPrefix($site);
-        $this->assertStringContainsString("Disallow: /{$prefix}/", $robots);
+        $this->assertStringNotContainsString("/{$prefix}/", $robots, 'the tracking path is not named in robots.txt (a shared footprint)');
         $this->assertStringContainsString("/{$prefix}/ad", file_get_contents("{$dir}/index.html"));
         $this->assertStringNotContainsString('/_t/', file_get_contents("{$dir}/index.html"));
         $this->call('POST', "https://{$site->domain->name}/{$prefix}/ad", [], [], [], [], 'ad=1&site='.$site->id.'&e=imp')->assertNoContent();
@@ -233,8 +240,9 @@ class SeoOptimizationTest extends TestCase
         $this->assertStringNotContainsString('class="hero ', $htmlA);
         $this->assertStringNotContainsString('/_theme/', $htmlA);
         $this->assertStringContainsString('<div class="hero">third-party</div>', $htmlA, 'ad code is untouched');
-        $this->assertStringContainsString("querySelector('.banner__track')", file_get_contents(resource_path('views/theme/blocks/banner.blade.php')));
-        $this->assertNotContains('banner__track', MarkupScrambler::vocabulary(), 'classes used by inline scripts keep their names');
+        // Inline scripts are renamed with the markup, so no class or data name of the theme shows through.
+        $this->assertStringNotContainsString('banner__track', $htmlA);
+        $this->assertStringNotContainsString('data-tab', $htmlA);
 
         preg_match('#href="/assets/(s[0-9a-f]+\.css)"#', $htmlA, $css);
         $this->assertNotEmpty($css);
@@ -251,7 +259,7 @@ class SeoOptimizationTest extends TestCase
         $this->assertNotSame($navA[1], $navB[1], 'two sites do not share class names');
     }
 
-    public function test_thin_or_duplicated_pages_are_retried_twice_then_noindexed(): void
+    public function test_thin_pages_are_rewritten_three_times_then_kept_out_of_menus(): void
     {
         config(['platform.page_min_words' => 400]);
         $this->fakeAi();
@@ -264,8 +272,9 @@ class SeoOptimizationTest extends TestCase
         $this->assertTrue($product->noindex, 'the fake AI only returns a few words');
         $this->assertFalse($site->pages()->where('type', 'contact')->first()->noindex, 'contact pages have no length rule');
         $calls = collect(Http::recorded())->filter(fn ($r) => str_contains((string) $r[0]->body(), 'Write the core pages'));
-        $this->assertCount(3, $calls, 'a thin page is retried twice with feedback');
+        $this->assertCount(4, $calls, 'a thin page is rewritten three times with feedback');
         $this->assertStringContainsString('feedback', (string) $calls->last()[0]->body());
+        $this->assertStringContainsString('write it yourself from the brand profile', (string) $calls->last()[0]->body(), 'the last rewrite works from the positioning when the reference has nothing');
 
         $renderer = new SiteRenderer($site->fresh(), $this->tmp);
         $html = $renderer->renderPage($site->pages()->where('type', 'home')->first());

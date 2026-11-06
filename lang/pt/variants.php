@@ -25,7 +25,6 @@ return [
     ]],
     'responsible_notice' => ['parts' => [
         ['Apenas para maiores de 18 anos.', 'Conteúdo para maiores de 18 anos.', 'Somente maiores de idade (18+).', 'Proibido para menores de 18 anos.', 'Site destinado a maiores de 18 anos.', '+18.', 'Classificação: 18 anos.', 'Só para pessoas com 18 anos ou mais.'],
-        ['Jogue por diversão e faça pausas;', 'Jogue com moderação e faça pausas;', 'Jogar deve ser diversão: defina limites e faça intervalos;', 'Jogue de forma responsável, como passatempo;', 'Faça pausas regulares e jogue por lazer;', 'Diversão em primeiro lugar, com limites e pausas;', 'Defina um limite de tempo e respeite-o;', 'Jogue com leveza e pare quando deixar de ser divertido;'],
-        ['este site não oferece apostas com dinheiro real.', 'não oferecemos apostas com dinheiro real.', 'este site não aceita apostas com dinheiro real.', 'aqui não há apostas com dinheiro real.', 'este site não realiza apostas com dinheiro real.', 'não aceitamos apostas em dinheiro.', 'nada neste site envolve apostas com dinheiro real.', 'este não é um site de apostas com dinheiro real.'],
+        ['Jogue por diversão e faça pausas.', 'Jogue com moderação e faça pausas.', 'Jogar deve ser diversão: defina limites e faça intervalos.', 'Jogue de forma responsável, como passatempo.', 'Faça pausas regulares e jogue por lazer.', 'Diversão em primeiro lugar, com limites e pausas.', 'Defina um limite de tempo e respeite-o.', 'Jogue com leveza e pare quando deixar de ser divertido.'],
     ]],
 ];

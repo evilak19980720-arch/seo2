@@ -124,7 +124,7 @@ class SiteRenderer
         $isHome = $page->type === 'home';
         $head = SeoHead::for($ctx, $page->slug, $this->pageTitle($page), $this->pageDescription($page), $this->isNoindex($page), exact: true);
         $head->image = $this->ogImage();
-        $head->withWebPage($page->updated_at);
+        $head->withWebPage($page->modifiedAt());
         if ($faq = $this->faqItems($page)) {
             $head->withFaq($faq);
         }
@@ -428,7 +428,7 @@ class SiteRenderer
         $description = $child['excerpt'] !== '' ? $child['excerpt'] : $this->pageDescription($page);
         $head = SeoHead::for($ctx, $child['path'], SeoHead::limit($child['title'], 60), SeoHead::limit($description, 155), $page->noindex);
         $head->image = $this->ogImage();
-        $head->withWebPage($page->updated_at)->withBreadcrumbs([...$ctx->trail($page->type), ['name' => $child['title'], 'url' => $ctx->url($child['path'])]]);
+        $head->withWebPage($page->modifiedAt())->withBreadcrumbs([...$ctx->trail($page->type), ['name' => $child['title'], 'url' => $ctx->url($child['path'])]]);
 
         $content = $page->content ?? [];
         if (($section['block'] ?? null) === 'prose' && filled($data['html'] ?? null)) {
@@ -475,7 +475,7 @@ class SiteRenderer
         $image ??= $entry->image ? null : ($ctx->entryFallback($entry, 1400)['image'] ?? null);
         $head->image = $image ? MediaPublisher::absolute($this->site, $image['src']) : $this->ogImage();
         $head->preloadImage = $image['src'] ?? null;
-        $head->withWebPage($entry->updated_at)->withBreadcrumbs([
+        $head->withWebPage($entry->modifiedAt())->withBreadcrumbs([
             ...$ctx->trail($owner->type),
             ['name' => SeoHead::limit($entry->title, 70), 'url' => $ctx->url($path)],
         ]);

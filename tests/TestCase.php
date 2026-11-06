@@ -5,6 +5,8 @@ namespace Tests;
 use App\Models\AiProvider;
 use App\Models\Domain;
 use App\Models\Site;
+use App\Support\Settings;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -41,6 +43,10 @@ abstract class TestCase extends BaseTestCase
             'platform.admin_domain' => 'admin.test',
             'platform.lighthouse.bin' => '',
         ]);
+        // A new site's staged release (core pages first, the rest over weeks) is off unless a test turns it on.
+        if (in_array(RefreshDatabase::class, class_uses_recursive($this), true)) {
+            Settings::set('staged_weeks', 0);
+        }
     }
 
     protected function tearDown(): void

@@ -37,6 +37,7 @@ use App\Services\Theme\SiteStyle;
 use App\Support\Media;
 use App\Support\Settings;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Str;
 use Throwable;
@@ -98,6 +99,10 @@ class SiteGenerator
 
             // Interface strings first: titles, menus and fallbacks use them.
             if ($note = ThemeStrings::ensure($site, $this->ai)) {
+                $task->progress($note);
+            }
+            // Spare URL words for the site's language (once per language, shared by all its sites).
+            if (UrlScheme::enabled() && ($note = rescue(fn () => UrlWords::ensure($site->language(), $this->ai, $site), null, false))) {
                 $task->progress($note);
             }
 
@@ -645,16 +650,17 @@ class SiteGenerator
         ]))->all();
         $ai = $this->askPages($site, $spec);
 
-        // A page that comes back thin or off gets another attempt with the reason;
-        // a thin page gets a second one, since an empty column looks broken.
-        $problems = $this->pageProblems($site, $ai, $facts);
-        for ($round = 1; $problems !== [] && $round <= 2; $round++) {
+        // A page that comes back thin or off gets another attempt with the reason; a thin page gets
+        // two more, the last written from the site's positioning and brand when the reference has
+        // nothing for it (user 2026-11-06: every thin page is rewritten, none is left as it came).
+        $problems = $this->pageProblems($site, $ai, $facts) + $this->missingPages($site, $spec, $ai);
+        for ($round = 1; $problems !== [] && $round <= 3; $round++) {
             $retry = array_intersect_key($spec, $round === 1 ? $problems : array_filter($problems, fn ($why) => str_starts_with($why, 'Only ')));
             if ($retry === []) {
                 break;
             }
             foreach ($retry as $type => $_) {
-                $retry[$type]['feedback'] = $problems[$type];
+                $retry[$type]['feedback'] = $round === 3 ? $problems[$type].' '.$this->ownCopyHint($site, $type) : $problems[$type];
             }
             foreach ($this->askPages($site, $retry) as $type => $data) {
                 if (! is_array($data) || ! isset($retry[$type])) {
@@ -676,6 +682,7 @@ class SiteGenerator
         $problems = array_filter($problems, fn ($why, $type) => ! str_starts_with($why, 'Only ') || $this->minWords($site, $type) > 0, ARRAY_FILTER_USE_BOTH);
 
         $usedSlugs = [];
+        $release = $this->releasePlan($site, $types);
         $titles = [];
         foreach ($types as $type => $def) {
             $data = is_array($ai[$type] ?? null) ? $ai[$type] : [];
@@ -683,7 +690,7 @@ class SiteGenerator
 
             $defaultSlug = $chosen[$type] ?? ($def['slug'][$lang] ?? $def['slug']['en']);
             // A drawn word list decides the slug; without one (other languages) the AI's slug is used.
-            $pooled = UrlScheme::enabled() && is_array(config("url_slugs.pages.{$type}.{$lang}"));
+            $pooled = UrlScheme::enabled() && UrlWords::pool("pages.{$type}", $lang) !== null;
             $slug = $type === 'home' ? '' : ($pooled ? $defaultSlug : $this->cleanSlug($data['slug'] ?? '', $defaultSlug));
             if ($existing && $existing->slug !== '' && $site->launched_at && ! $fresh) {
                 $slug = $existing->slug; // never move URLs of a live site
@@ -726,8 +733,11 @@ class SiteGenerator
                 'meta_title' => trim(strip_tags($metaTitle)),
                 'meta_description' => SeoHead::limit($metaDescription, 155),
                 'content' => $content,
-                // The home page is never left out of search: that would take the whole site out (user 2026-11-03).
+                // A page still short after every rewrite is only left out of menus and the sitemap; no page
+                // ever carries a noindex tag (user 2026-11-03), and the home page is never marked.
                 'noindex' => $type !== 'home' && isset($problems[$type]),
+                // A new site opens with its core pages; the others follow in batches over the next weeks.
+                'publish_at' => $existing ? $existing->publish_at : ($release[$type] ?? null),
             ]);
         }
 
@@ -822,6 +832,86 @@ class SiteGenerator
         return SeoRules::minWords($type);
     }
 
+    /**
+     * Release dates for the secondary pages of a site that has not gone live yet (user 2026-11-06):
+     * home, the main menu, pages that list the site's data, required and legal pages, contact and
+     * the sitemap open at once; every other page gets a date spread over `staged_weeks` weeks
+     * (default 6), in a per-site order. A live site, or a setting of 0, releases everything at once.
+     *
+     * @return array<string, Carbon>
+     */
+    public function releasePlan(Site $site, array $types): array
+    {
+        $weeks = (int) Settings::get('staged_weeks', 6);
+        if ($weeks <= 0 || $site->launched_at || $site->pages()->exists()) {
+            return [];
+        }
+        $config = $site->typeConfig();
+        // The main menu (from the structure or the design) goes out on day one, so the nav is whole.
+        $core = ['home', 'contact', 'sitemap', 'search', 'about', ...array_values((array) ($site->structure['nav']['menu'] ?? [])), ...array_values((array) ($site->design_config['menu'] ?? []))];
+        foreach (array_keys((array) ($config['collections'] ?? [])) as $collection) {
+            $core[] = SiteStructure::owner($config, $collection);
+        }
+        $later = [];
+        foreach ($types as $type => $def) {
+            if (in_array($type, $core, true) || ! empty($def['required']) || in_array($def['nav'] ?? null, ['legal'], true)) {
+                continue;
+            }
+            $later[] = $type;
+        }
+        if ($later === []) {
+            return [];
+        }
+        $seed = 'release|'.($site->domain_id ?: $site->id);
+        usort($later, fn ($a, $b) => strcmp(md5($seed.$a), md5($seed.$b)));
+        $span = $weeks * 7 * 24; // hours
+        $out = [];
+        foreach ($later as $i => $type) {
+            // Evenly spread from day 3 on, each shifted by up to half a step, at a daytime hour.
+            $step = ($span - 72) / count($later);
+            $jitter = (hexdec(substr(md5($seed.'|j|'.$type), 0, 6)) / 0xFFFFFF - 0.5) * $step;
+            $at = now()->addHours((int) round(72 + $step * $i + $jitter));
+            $out[$type] = $at->setTime(9 + hexdec(substr(md5($seed.'|h|'.$type), 0, 2)) % 11, hexdec(substr(md5($seed.'|m|'.$type), 0, 2)) % 60);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Pages the AI did not answer at all (a failed chunk, a skipped key): they would go out as the
+     * bare defaults, so they are asked again like a thin page.
+     *
+     * @return array<string, string>
+     */
+    protected function missingPages(Site $site, array $spec, array $ai): array
+    {
+        $out = [];
+        foreach ($spec as $type => $_) {
+            if ($type === 'home' || ! $this->writesCopy($site, $type)) {
+                continue;
+            }
+            $blocks = $ai[$type]['blocks'] ?? null;
+            if (! is_array($blocks) || $blocks === []) {
+                $min = max($this->minWords($site, $type), SeoRules::THIN_WORDS);
+                $out[$type] = "Only 0 words; write at least {$min} words of useful, specific copy for this page.";
+            }
+        }
+
+        return $out;
+    }
+
+    /** Last attempt for a thin page: write it from the site's own positioning when the reference has nothing. */
+    protected function ownCopyHint(Site $site, string $type): string
+    {
+        $positioning = (string) ($site->structure['positioning'] ?? '');
+        $min = max($this->minWords($site, $type), SeoRules::THIN_WORDS);
+
+        return 'If the reference site has nothing for this page, write it yourself from the brand profile and what this '
+            .($positioning !== '' ? "{$positioning}-style " : '').'official site of '.$site->product_name
+            .' offers (its games, providers, guides and features listed in the brand profile and site features): explain what the page is for, what a visitor finds or can do there and how it works on this site, in at least '
+            .$min.' words. Stay general where facts are missing; never invent figures, licences, awards, prices, addresses or contact details.';
+    }
+
     /** Whether a page has blocks whose copy the AI writes (not only search, sitemap, legal or other self-filling blocks). */
     protected function writesCopy(Site $site, string $type): bool
     {
@@ -861,9 +951,9 @@ class SiteGenerator
             $content = $this->cleanBlocks($data['blocks'], $type, $site, $facts);
             $words = SeoRules::wordCount($content);
             $min = $this->minWords($site, $type);
-            // Pages exempt from a length target still need more than a heading and one sentence when they have copy blocks.
-            if ($min === 0 && $this->writesCopy($site, $type)) {
-                $min = SeoRules::THIN_WORDS;
+            // Every page with copy blocks needs more than a heading and one sentence, whatever its own target.
+            if ($this->writesCopy($site, $type)) {
+                $min = max($min, SeoRules::THIN_WORDS);
             }
             if ($min > 0 && $words < $min * 0.8) {
                 $problems[$type] = "Only {$words} words; write at least {$min} words of useful, specific copy for this page: use the reference content for topics, details and facts so every section is full, and give each list section an intro that explains it.";
@@ -995,6 +1085,10 @@ class SiteGenerator
         $this->builder->buildAll($site, function ($step, $done, $total) use ($task) {
             $task?->update(['pages_done' => $done, 'pages_total' => $total]);
         });
+        if ($this->builder->languageFixed !== []) {
+            $fixed = $this->builder->languageFixed;
+            $task?->progress('发布前语言检查：'.count($fixed).' 个页面有非 '.$site->locale.' 的文字，已改写为站点语言（'.implode('、', array_slice($fixed, 0, 8)).(count($fixed) > 8 ? '…' : '').'）');
+        }
     }
 
     /** Blocks that make a page heavy (pictures, sliders, long lists); pages without them all score like each other. */

@@ -52,6 +52,14 @@ Artisan::command('content:publish', function (PublishScheduler $scheduler) use (
     }
 })->purpose('Publish queued articles within each site\'s weekly cap');
 
+Artisan::command('pages:release', function (PublishScheduler $scheduler) use ($liveSites) {
+    foreach ($liveSites() as $site) {
+        foreach ($scheduler->releasePages($site) as $url) {
+            $this->line("released {$url}");
+        }
+    }
+})->purpose('Publish the pages of new sites whose release date has come (batched launch)');
+
 Artisan::command('content:health', function (ContentHealth $health) use ($liveSites) {
     foreach ($liveSites() as $site) {
         $r = $health->handleColdContent($site);
@@ -170,6 +178,7 @@ Artisan::command('sites:rebuild {domain?}', function (StaticSiteBuilder $builder
 
 Schedule::command('content:generate')->hourlyAt(5)->withoutOverlapping();
 Schedule::command('content:publish')->cron('20 9-21/3 * * *')->withoutOverlapping(); // spread over the day
+Schedule::command('pages:release')->hourlyAt(35)->withoutOverlapping();
 Schedule::command('stats:search-console --index')->dailyAt('05:30')->withoutOverlapping();
 Schedule::command('stats:search-console --keywords')->weeklyOn(1, '06:30')->withoutOverlapping();
 Schedule::command('stats:analytics')->dailyAt('06:00');

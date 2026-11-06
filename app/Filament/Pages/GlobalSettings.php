@@ -88,8 +88,10 @@ class GlobalSettings extends Page
                         TextInput::make('min_completeness')->label('品牌资料完整度门槛 %')->numeric()->required(),
                         TextInput::make('intra_site_similarity')->label('站内相似度上限')->numeric()->step(0.01)->required(),
                         TextInput::make('cross_site_similarity')->label('跨站相似度上限')->numeric()->step(0.01)->required(),
-                        TextInput::make('page_similarity')->label('核心页面相似度上限')->numeric()->step(0.01)->required()->helperText('与参考站或其他站同类页面相比，超过就重写，仍超过就不收录'),
+                        TextInput::make('page_similarity')->label('核心页面相似度上限')->numeric()->step(0.01)->required()->helperText('与参考站或其他站同类页面相比，超过就重写'),
                         TextInput::make('min_list_articles')->label('列表页最少文章数')->numeric()->required()->helperText('博客、更新公告少于这个数时不收录、不进导航'),
+                        TextInput::make('staged_weeks')->label('新站分批发布周数')->numeric()->required()->helperText('新站上线时只发布核心页面，其余栏目和文章在这么多周内分批发布；0 = 一次全部发布'),
+                        TextInput::make('url_words_per_page')->label('每个页面的备用 URL 词数')->numeric()->required()->helperText('每种语言每类页面准备这么多个 slug，新站挑别的站用得最少的（5–60）'),
                         TextInput::make('cold_days')->label('冷内容天数')->numeric()->required(),
                         TextInput::make('drop_threshold')->label('熔断下降比例')->numeric()->step(0.05)->required(),
                     ]),
@@ -177,7 +179,7 @@ class GlobalSettings extends Page
                 unset($data[$key]);
             }
         }
-        foreach (['cap_months_0_3', 'cap_months_3_6', 'cap_after_6', 'cap_step', 'cap_max', 'min_completeness', 'cold_days', 'min_list_articles', 'ai_images_per_site', 'qa_rounds', 'qa_max_minutes', 'qa_min_design', 'qa_min_seo'] as $int) {
+        foreach (['cap_months_0_3', 'cap_months_3_6', 'cap_after_6', 'cap_step', 'cap_max', 'min_completeness', 'cold_days', 'min_list_articles', 'staged_weeks', 'url_words_per_page', 'ai_images_per_site', 'qa_rounds', 'qa_max_minutes', 'qa_min_design', 'qa_min_seo'] as $int) {
             $data[$int] = (int) $data[$int];
         }
         foreach (['cap_raise_ratio', 'intra_site_similarity', 'cross_site_similarity', 'page_similarity', 'drop_threshold'] as $float) {

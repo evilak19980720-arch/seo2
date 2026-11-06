@@ -33,6 +33,12 @@ class LanguageDetector
     /** Codes that are the same language for this purpose. */
     protected const ALIASES = ['tl' => 'fil', 'in' => 'id'];
 
+    /** @return array<string, array<int, string>> common words per language */
+    public static function stopwords(): array
+    {
+        return self::STOPWORDS;
+    }
+
     public static function detect(string $text): ?string
     {
         $words = preg_split('/[^\p{L}]+/u', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY);

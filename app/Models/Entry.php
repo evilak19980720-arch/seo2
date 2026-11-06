@@ -25,9 +25,30 @@ class Entry extends Model
 
     protected $fillable = ['site_id', 'collection', 'slug', 'title', 'summary', 'image', 'data', 'sections', 'sort', 'source'];
 
+    /** What a visitor reads on the detail page. */
+    public const CONTENT_FIELDS = ['slug', 'title', 'summary', 'image', 'data', 'sections'];
+
     protected function casts(): array
     {
-        return ['data' => 'array', 'sections' => 'array'];
+        return ['data' => 'array', 'sections' => 'array', 'content_changed_at' => 'datetime'];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Entry $entry) {
+            foreach (self::CONTENT_FIELDS as $field) {
+                if (! $entry->exists || ($entry->isDirty($field) && json_encode($entry->getOriginal($field)) !== json_encode($entry->getAttribute($field)))) {
+                    $entry->content_changed_at = now();
+                    break;
+                }
+            }
+        });
+    }
+
+    /** When the detail page last changed for its readers (sitemap lastmod, dateModified). */
+    public function modifiedAt(): ?Carbon
+    {
+        return $this->content_changed_at ?? $this->updated_at;
     }
 
     public function site(): BelongsTo

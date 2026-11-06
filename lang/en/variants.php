@@ -25,7 +25,6 @@ return [
     ]],
     'responsible_notice' => ['parts' => [
         ['18+ only.', 'For adults 18 and over.', 'Adults only (18+).', 'Not for anyone under 18.', 'This site is for players aged 18+.', '18+.', 'Age limit: 18 years.', 'Only for people aged 18 or older.'],
-        ['Play for fun and take breaks;', 'Play in moderation and take breaks;', 'Playing should be fun: set limits and pause often;', 'Play responsibly and keep it a pastime;', 'Take regular breaks and play for leisure;', 'Fun comes first, with limits and breaks;', 'Set yourself a time limit and stick to it;', 'Keep play light and stop when it stops being fun;'],
-        ['no real-money gambling on this site.', 'we do not offer real-money betting.', 'this site does not accept real-money bets.', 'there is no real-money gambling here.', 'this site does not run real-money betting.', 'no bets with real money are taken here.', 'nothing on this site involves real-money wagers.', 'this is not a real-money betting site.'],
+        ['Play for fun and take breaks.', 'Play in moderation and take breaks.', 'Playing should be fun: set limits and pause often.', 'Play responsibly and keep it a pastime.', 'Take regular breaks and play for leisure.', 'Fun comes first, with limits and breaks.', 'Set yourself a time limit and stick to it.', 'Keep play light and stop when it stops being fun.'],
     ]],
 ];

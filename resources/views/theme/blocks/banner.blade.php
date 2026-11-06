@@ -22,7 +22,7 @@
 </div>
 @if ($variant === 'slider' && count($slides) > 1)
 <div class="banner__dots">@foreach ($slides as $i => $slide)<button type="button" aria-label="{{ $i + 1 }}" data-go="{{ $i }}" @if ($i === 0) aria-current="true" @endif></button>@endforeach</div>
-<script>(function(s){var t=s.querySelector('.banner__track'),d=s.querySelectorAll('[data-go]'),i=0,n=d.length;function go(k){i=(k+n)%n;t.scrollTo({left:t.clientWidth*i,behavior:'smooth'});d.forEach(function(b,j){b.toggleAttribute('aria-current',j===i)})}d.forEach(function(b){b.addEventListener('click',function(){go(+b.dataset.go)})});var h=setInterval(function(){go(i+1)},6000);t.addEventListener('pointerdown',function(){clearInterval(h)})})(document.currentScript.closest('[data-slider]'));</script>
+<script>(function(s){var t=s.querySelector('.banner__track'),d=s.querySelectorAll('[data-go]'),i=0,n=d.length;function go(k){i=(k+n)%n;t.scrollTo({left:t.clientWidth*i,behavior:'smooth'});d.forEach(function(b,j){b.toggleAttribute('aria-current',j===i)})}d.forEach(function(b){b.addEventListener('click',function(){go(+b.getAttribute('data-go'))})});var h=setInterval(function(){go(i+1)},6000);t.addEventListener('pointerdown',function(){clearInterval(h)})})(document.currentScript.closest('[data-slider]'));</script>
 @endif
 </div>
 </section>

@@ -46,6 +46,10 @@ class GenerateArticleJob implements ShouldQueue
             if ($article?->status === ArticleStatus::Queued) {
                 if ($this->site->auto_publish_paused) {
                     $this->task->update(['note' => '《'.$article->title.'》已通过；本站已暂停自动发布，等待手动发布']);
+                } elseif (! $scheduler->canPublishNow($this->site)) {
+                    // A new site's articles go out spaced over the week; the scheduled publish run takes it then.
+                    $slot = $scheduler->nextSlot($this->site);
+                    $this->task->update(['note' => '《'.$article->title.'》已通过；新站分批发布，排队到 '.($slot?->timezone(config('app.timezone'))->format('m-d H:i') ?? '本周额度恢复').' 后发布']);
                 } else {
                     $log = $scheduler->publish($article);
                     $this->task->update(['note' => '《'.$article->title.'》已发布。'.implode('；', $log)]);

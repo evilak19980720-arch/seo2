@@ -54,6 +54,8 @@ class Settings
             'cross_site_similarity' => 0.80,
             'page_similarity' => 0.6,
             'min_list_articles' => 3,
+            'staged_weeks' => 6,
+            'url_words_per_page' => 30,
             'cold_days' => 90,
             'drop_threshold' => 0.5,
             'articles_generated_per_run' => 1,

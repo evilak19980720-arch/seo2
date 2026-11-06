@@ -17,6 +17,12 @@ use Illuminate\Support\Facades\File;
  */
 class StaticSiteBuilder
 {
+    /** The site's last language check (set while a build runs). */
+    protected ?OutputLanguageFilter $language = null;
+
+    /** Pages whose text the last build had to bring into the site's language. */
+    public array $languageFixed = [];
+
     public static function root(): string
     {
         return rtrim(config('platform.output_path'), '/');
@@ -46,6 +52,7 @@ class StaticSiteBuilder
         }
 
         $renderer = new SiteRenderer($site, $tmp);
+        $this->language = new OutputLanguageFilter($site);
         $pages = $renderer->ctx->pages;
         $articles = $renderer->articles();
         $entries = $renderer->entryPages();
@@ -83,10 +90,12 @@ class StaticSiteBuilder
             $written[] = $article->path();
             $tick('article');
         }
-        $this->writeFile("{$tmp}/404.html", $renderer->renderNotFound());
+        $this->writeFile("{$tmp}/404.html", $this->language->apply($renderer->renderNotFound(), '404'));
         $tick('404');
 
         $this->writeSupportFiles($site, $renderer, $tmp);
+        $this->languageFixed = $this->language->fixed;
+        $this->language = null;
 
         // Pictures no page of this build uses any more (renamed, replaced) are dropped.
         $used = $renderer->ctx->media->used();
@@ -130,6 +139,7 @@ class StaticSiteBuilder
         }
 
         $renderer = new SiteRenderer($site, $dir);
+        $this->language = new OutputLanguageFilter($site);
         $paths = [];
 
         if ($article->status->isRendered()) {
@@ -179,6 +189,8 @@ class StaticSiteBuilder
         }
 
         $this->writeSupportFiles($site, $renderer, $dir, iconsAndCss: false);
+        $this->languageFixed = $this->language->fixed;
+        $this->language = null;
         $paths[] = 'sitemap.xml';
         $paths[] = 'feed.xml';
         if (is_file("{$dir}/search.json")) {
@@ -240,7 +252,8 @@ class StaticSiteBuilder
     {
         $path = trim($path, '/');
         $file = $path === '' ? "{$dir}/index.html" : "{$dir}/{$path}/index.html";
-        $this->writeFile($file, $html);
+        // Nothing goes out in another language than the site's (admin setting).
+        $this->writeFile($file, $this->language ? $this->language->apply($html, $path) : $html);
     }
 
     protected function writeFile(string $file, string $contents): void
