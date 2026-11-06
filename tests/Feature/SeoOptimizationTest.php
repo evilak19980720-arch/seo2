@@ -208,7 +208,14 @@ class SeoOptimizationTest extends TestCase
         $this->assertSame([], SchemaValidator::check($faq));
 
         $robots = file_get_contents("{$dir}/robots.txt");
-        $this->assertMatchesRegularExpression('/User-agent: OAI-SearchBot.*?Allow: \//s', $robots);
+        // Each site writes "allow all" its own way ("Allow: /" or an empty "Disallow:"), and may leave
+        // AI search bots to the "*" group; either way they may crawl.
+        $allowAll = '(?:Allow: \/|Disallow:[ \t]*(?:\n|$))';
+        if (str_contains($robots, 'OAI-SearchBot')) {
+            $this->assertMatchesRegularExpression("/User-agent: OAI-SearchBot\n(?:User-agent: [^\n]+\n)*{$allowAll}/", $robots);
+        } else {
+            $this->assertMatchesRegularExpression("/User-agent: \\*\n{$allowAll}/", $robots);
+        }
         $this->assertMatchesRegularExpression('/User-agent: GPTBot.*?Disallow: \/\n/s', $robots);
         $prefix = SiteRenderer::trackingPrefix($site);
         $this->assertStringNotContainsString("/{$prefix}/", $robots, 'the tracking path is not named in robots.txt (a shared footprint)');
