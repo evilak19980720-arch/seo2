@@ -147,8 +147,8 @@ step "配置 PHP"
 for ini in /etc/php/$PHP_VER/fpm/conf.d/99-site-network.ini /etc/php/$PHP_VER/cli/conf.d/99-site-network.ini; do
   cat > "$ini" <<EOF
 memory_limit = 512M
-upload_max_filesize = 50M
-post_max_size = 50M
+upload_max_filesize = 120M
+post_max_size = 120M
 max_execution_time = 300
 date.timezone = $TIMEZONE
 opcache.enable = 1
@@ -313,7 +313,7 @@ info "$CERT_NOTE"
 step "配置 Nginx"
 sed -i -E "s/^user .*;/user $APP_USER;/" /etc/nginx/nginx.conf
 sed -i -E 's/worker_processes .*;/worker_processes auto;/' /etc/nginx/nginx.conf
-grep -q 'server_tokens' /etc/nginx/nginx.conf || sed -i '/http {/a\    server_tokens off;\n    client_max_body_size 50m;' /etc/nginx/nginx.conf
+grep -q 'server_tokens' /etc/nginx/nginx.conf || sed -i '/http {/a\    server_tokens off;\n    client_max_body_size 120m;' /etc/nginx/nginx.conf
 rm -f /etc/nginx/conf.d/default.conf
 {
   echo "# Cloudflare 回源 IP（真实访客 IP 取 CF-Connecting-IP），由 sitectl 生成"

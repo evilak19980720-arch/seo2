@@ -22,6 +22,12 @@ ensure_packages() {
   for pkg in poppler-utils; do
     dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "ok installed" || missing+=("$pkg")
   done
+  # 后台可上传 100 MB 的游戏资料 JSON：旧服务器的 PHP 上传上限 50M 改成 120M
+  local ini
+  for ini in /etc/php/$PHP_VER/fpm/conf.d/99-site-network.ini /etc/php/$PHP_VER/cli/conf.d/99-site-network.ini; do
+    [ -f "$ini" ] && sed -i -E 's/^(upload_max_filesize|post_max_size) = 50M/\1 = 120M/' "$ini"
+  done
+  sed -i 's/client_max_body_size 50m;/client_max_body_size 120m;/' /etc/nginx/nginx.conf 2>/dev/null || true
   [ ${#missing[@]} -eq 0 ] && return
   echo "==> 安装新依赖：${missing[*]}"
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}" >/dev/null || echo "    安装失败，可稍后手动：apt-get install ${missing[*]}"
