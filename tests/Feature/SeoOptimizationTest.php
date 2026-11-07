@@ -103,6 +103,45 @@ class SeoOptimizationTest extends TestCase
         $this->assertSame('Sobre', html_entity_decode($about[1]));
     }
 
+    public function test_the_reference_sites_brand_and_address_never_reach_the_pages(): void
+    {
+        $site = $this->makeSite(['domain' => 'galaxy-run.com.br', 'status' => 'live', 'reference_url' => 'https://www.w9bet.com/']);
+        $site->pages()->create(['type' => 'home', 'slug' => '', 'title' => 'Galaxy Run', 'content' => []]);
+        $site->pages()->create(['type' => 'about', 'slug' => 'sobre', 'title' => 'Sobre', 'meta_description' => 'Conheça o W9bet e jogue em W9bet.com com segurança e diversão todos os dias.', 'content' => [
+            'prose' => ['html' => '<p>Acesse <a href="https://w9bet.com/cadastro">W9bet.com</a> ou fale com cskh@w9bet.com.</p>'],
+        ]]);
+
+        app(StaticSiteBuilder::class)->buildAll($site->fresh());
+        $html = file_get_contents(StaticSiteBuilder::dirFor($site).'/sobre/index.html');
+
+        $this->assertStringNotContainsStringIgnoringCase('w9bet', $html);
+        $this->assertStringContainsString('Conheça o Galaxy Run e jogue em galaxy-run.com.br', html_entity_decode($html));
+    }
+
+    public function test_inner_pages_never_repeat_the_home_description_or_each_other(): void
+    {
+        $home = 'Galaxy Run é o jogo de corrida espacial para celular: desvie de asteroides, colete estrelas e suba no ranking.';
+        $site = $this->makeSite(['description' => $home, 'status' => 'live']);
+        $site->pages()->create(['type' => 'home', 'slug' => '', 'title' => 'Galaxy Run', 'content' => []]);
+        // Weak or missing own descriptions, and two pages that would fall back to the same text.
+        $site->pages()->create(['type' => 'about', 'slug' => 'sobre', 'title' => 'Sobre', 'meta_description' => 'Sobre', 'content' => []]);
+        $site->pages()->create(['type' => 'contact', 'slug' => 'contato', 'title' => 'Contato', 'content' => []]);
+        $site->pages()->create(['type' => 'faq', 'slug' => 'faq', 'title' => 'FAQ', 'content' => ['faq' => ['items' => [['question' => 'É grátis?', 'answer' => 'Sim, Galaxy Run é gratuito para baixar e jogar, com itens opcionais que nunca são obrigatórios para avançar.']]]]]);
+
+        app(StaticSiteBuilder::class)->buildAll($site->fresh());
+        $dir = StaticSiteBuilder::dirFor($site);
+        $descriptions = [];
+        foreach (['', 'sobre/', 'contato/', 'faq/'] as $path) {
+            preg_match('#<meta name="description" content="([^"]*)"#', file_get_contents("{$dir}/{$path}index.html"), $m);
+            $descriptions[$path] = html_entity_decode($m[1]);
+        }
+
+        $this->assertSame($home, $descriptions['']);
+        $this->assertCount(4, array_unique($descriptions), 'every page has a description of its own');
+        $this->assertStringStartsWith('Sim, Galaxy Run é gratuito', $descriptions['faq/'], 'taken from the page\'s own copy');
+        $this->assertStringStartsWith('Sobre', $descriptions['sobre/'], 'a page with no copy leads with its own title');
+    }
+
     public function test_excerpts_end_on_a_word_or_a_sentence(): void
     {
         $this->assertSame('Bonus paid on the 7th.', SeoHead::limit('Bonus paid on the 7th. The next one is on the 27th of each month.', 34));

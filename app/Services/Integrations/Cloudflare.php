@@ -235,6 +235,50 @@ class Cloudflare
         return ['certificate' => $result['certificate'], 'private_key' => $keyPem, 'expires_on' => $result['expires_on'] ?? null];
     }
 
+    /** Description that marks the platform's own cache rule in a zone. */
+    public const HTML_CACHE_RULE = 'site-network: cache pages at the edge';
+
+    /**
+     * Lets Cloudflare keep the site's static pages at its edge (without a rule it caches only
+     * files such as CSS and images, and every page view goes to the origin). Freshness follows
+     * the origin's Cache-Control (5 minutes for pages), and changed pages are purged anyway.
+     * Other cache rules of the zone are kept; the platform's own rule is replaced.
+     */
+    public function cacheHtml(string $zoneId, string $domain): void
+    {
+        $uri = "/zones/{$zoneId}/rulesets/phases/http_request_cache_settings/entrypoint";
+        try {
+            $rules = $this->call('GET', $uri)['result']['rules'] ?? [];
+        } catch (IntegrationException $e) {
+            if (! preg_match('/not found|could not find|does not exist/i', $e->getMessage())) {
+                throw $e;
+            }
+            $rules = []; // no cache rules in this zone yet
+        }
+        $keep = array_values(array_map(
+            fn ($r) => array_intersect_key($r, array_flip(['description', 'expression', 'action', 'action_parameters', 'enabled'])),
+            array_filter($rules, fn ($r) => ($r['description'] ?? '') !== self::HTML_CACHE_RULE)
+        ));
+        $keep[] = [
+            'description' => self::HTML_CACHE_RULE,
+            'expression' => sprintf('(http.host in {"%1$s" "www.%1$s"} and http.request.method eq "GET")', $domain),
+            'action' => 'set_cache_settings',
+            'action_parameters' => [
+                'cache' => true,
+                'edge_ttl' => ['mode' => 'respect_origin'],
+                'browser_ttl' => ['mode' => 'respect_origin'],
+            ],
+            'enabled' => true,
+        ];
+        $this->call('PUT', $uri, ['rules' => $keep]);
+    }
+
+    /** Purge everything Cloudflare holds for the zone (after a whole site is rebuilt). */
+    public function purgeEverything(string $zoneId): void
+    {
+        $this->call('POST', "/zones/{$zoneId}/purge_cache", ['purge_everything' => true]);
+    }
+
     /** Purge specific URLs (Cloudflare accepts 30 per request). */
     public function purgeUrls(string $zoneId, array $urls): void
     {

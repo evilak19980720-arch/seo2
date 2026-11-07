@@ -32,6 +32,7 @@ class Settings
             'server_ip' => null,
             'cookie_banner' => true,
             'robots_allow_ai_search' => true,
+            'cf_cache_html' => true,
             'robots_block_ai_training' => true,
 
             // Publish caps per site per week, by site age

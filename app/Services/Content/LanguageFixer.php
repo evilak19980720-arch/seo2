@@ -27,14 +27,24 @@ class LanguageFixer
 
     public static function guard(Site $site, array $extraNames = []): LanguageGuard
     {
+        return new LanguageGuard($site->language(), [...self::names($site), ...array_filter($extraNames, 'is_string')]);
+    }
+
+    /**
+     * The site's own names: brand, product, domain, its games and their providers.
+     *
+     * @return array<int, string>
+     */
+    public static function names(Site $site): array
+    {
         $site->loadMissing('brandProfile');
-        $names = [$site->name, $site->product_name, $site->domain?->name, ...$extraNames];
+        $names = [$site->name, $site->product_name, $site->domain?->name];
         $names = [...$names, ...$site->entries()->whereIn('collection', ['game', 'provider'])->pluck('title')->all()];
         foreach ($site->entries()->where('collection', 'game')->pluck('data') as $data) {
             $names[] = is_array($data) ? ($data['provider'] ?? null) : null;
         }
 
-        return new LanguageGuard($site->language(), array_filter($names, 'is_string'));
+        return array_values(array_filter($names, 'is_string'));
     }
 
     /**
