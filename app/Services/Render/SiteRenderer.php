@@ -171,11 +171,22 @@ class SiteRenderer
         return trim($page->meta_title ?: $page->title);
     }
 
-    /** Meta description: the page's own, else its first real paragraph, else the site's or brand's. */
+    /** @var array<string, string> descriptions handed out in this build, by page path */
+    protected array $descriptions = [];
+
+    /**
+     * Meta description: the page's own, else a real paragraph of the page. Each page gets one of its
+     * own: a text another page of the site already uses is passed over (audit 2026-11-06: inner pages
+     * repeated the home description), and the site's own description belongs to the home page only.
+     */
     public function pageDescription(Page $page): string
     {
+        $path = $page->type === 'home' ? '' : trim((string) $page->slug, '/');
+        if (isset($this->descriptions[$path])) {
+            return $this->descriptions[$path];
+        }
         if ($page->type === 'home' && filled($this->site->description)) {
-            return trim($this->site->description);
+            return $this->descriptions[$path] = trim($this->site->description);
         }
         $brand = $this->site->product_name;
         $candidates = [$page->meta_description];
@@ -185,15 +196,66 @@ class SiteRenderer
                 $candidates[] = $page->content[$key][$fields[$block]] ?? null;
             }
         }
-        array_push($candidates, $this->site->description, $this->ctx->brand->tagline, $this->ctx->brand->description);
+        // Any other copy of the page: item texts, answers, step texts.
+        $content = (array) ($page->content ?? []);
+        array_walk_recursive($content, function ($value) use (&$candidates) {
+            if (is_string($value) && mb_strlen(strip_tags($value)) >= 70) {
+                $candidates[] = $value;
+            }
+        });
+        if ($page->type === 'home') {
+            array_push($candidates, $this->ctx->brand->tagline, $this->ctx->brand->description);
+        }
+
+        return $this->descriptions[$path] = $this->firstOwn($path, $candidates, $brand)
+            ?? $this->ownFallback($path, $page->title, $brand);
+    }
+
+    /** Description of a level-3 page: its excerpt, else a text of its own, never its parent's. */
+    public function childDescription(Page $page, array $child): string
+    {
+        $path = trim((string) $child['path'], '/');
+        if (isset($this->descriptions[$path])) {
+            return $this->descriptions[$path];
+        }
+        $brand = $this->site->product_name;
+        $candidates = [$child['excerpt'] ?? null];
+        $content = (array) ($page->content[$child['key']] ?? []);
+        array_walk_recursive($content, function ($value) use (&$candidates) {
+            if (is_string($value)) {
+                $candidates[] = $value;
+            }
+        });
+
+        return $this->descriptions[$path] = $this->firstOwn($path, $candidates, $brand)
+            ?? $this->ownFallback($path, (string) $child['title'], $brand);
+    }
+
+    /** The first good text no other page uses yet. */
+    protected function firstOwn(string $path, array $candidates, string $brand): ?string
+    {
+        $taken = array_flip(array_diff_key($this->descriptions, [$path => true]));
         foreach ($candidates as $text) {
             $text = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $text)));
-            if (! SeoRules::weakDescription($text, $brand)) {
-                return SeoHead::limit($text, 155);
+            if (SeoRules::weakDescription($text, $brand)) {
+                continue;
+            }
+            $text = SeoHead::limit($text, 155);
+            if (! isset($taken[$text])) {
+                return $text;
             }
         }
 
-        return SeoHead::limit((string) $page->meta_description, 155);
+        return null;
+    }
+
+    /** Last resort: the page's own title leads, then the brand's line, so no two pages share it. */
+    protected function ownFallback(string $path, string $title, string $brand): string
+    {
+        $line = trim((string) ($this->ctx->brand->tagline ?: $this->site->description ?: $this->ctx->brand->description));
+        $title = trim($title);
+
+        return SeoHead::limit($line === '' ? $title.' – '.$brand : rtrim($title, '.:;,!?').'. '.$line, 155);
     }
 
     /** FAQ entries shown on a page (its own or the brand's), for FAQPage data. */
@@ -425,7 +487,7 @@ class SiteRenderer
         $ctx->beginPage($child['path']);
         $data = $page->content[$child['key']] ?? [];
         $section = $ctx->section($page->type, $child['key']);
-        $description = $child['excerpt'] !== '' ? $child['excerpt'] : $this->pageDescription($page);
+        $description = $this->childDescription($page, $child);
         $head = SeoHead::for($ctx, $child['path'], SeoHead::limit($child['title'], 60), SeoHead::limit($description, 155), $page->noindex);
         $head->image = $this->ogImage();
         $head->withWebPage($page->modifiedAt())->withBreadcrumbs([...$ctx->trail($page->type), ['name' => $child['title'], 'url' => $ctx->url($child['path'])]]);

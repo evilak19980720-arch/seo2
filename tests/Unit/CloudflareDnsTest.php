@@ -57,4 +57,37 @@ class CloudflareDnsTest extends TestCase
 
         Http::assertSentCount(1);
     }
+
+    public function test_page_cache_rule_is_added_once_and_other_rules_are_kept(): void
+    {
+        $existing = [
+            ['id' => 'r1', 'description' => 'owner rule', 'expression' => 'true', 'action' => 'set_cache_settings', 'action_parameters' => ['cache' => false], 'enabled' => true, 'version' => '3'],
+            ['id' => 'r2', 'description' => Cloudflare::HTML_CACHE_RULE, 'expression' => 'old', 'action' => 'set_cache_settings', 'action_parameters' => ['cache' => true]],
+        ];
+        Http::fake(fn (Request $r) => $r->method() === 'GET'
+            ? Http::response(['success' => true, 'result' => ['rules' => $existing]])
+            : Http::response(['success' => true, 'result' => []]));
+
+        (new Cloudflare('t'))->cacheHtml('z', 'galaxy.com.br');
+
+        $put = collect(Http::recorded())->first(fn ($pair) => $pair[0]->method() === 'PUT')[0];
+        $this->assertStringEndsWith('/zones/z/rulesets/phases/http_request_cache_settings/entrypoint', parse_url($put->url(), PHP_URL_PATH));
+        $rules = $put->data()['rules'];
+        $this->assertCount(2, $rules, 'the old platform rule is replaced, not added again');
+        $this->assertSame(['description' => 'owner rule', 'expression' => 'true', 'action' => 'set_cache_settings', 'action_parameters' => ['cache' => false], 'enabled' => true], $rules[0]);
+        $this->assertSame('(http.host in {"galaxy.com.br" "www.galaxy.com.br"} and http.request.method eq "GET")', $rules[1]['expression']);
+        $this->assertSame(['cache' => true, 'edge_ttl' => ['mode' => 'respect_origin'], 'browser_ttl' => ['mode' => 'respect_origin']], $rules[1]['action_parameters']);
+    }
+
+    public function test_page_cache_rule_creates_the_first_rule_of_a_zone(): void
+    {
+        Http::fake(fn (Request $r) => $r->method() === 'GET'
+            ? Http::response(['success' => false, 'errors' => [['code' => 10003, 'message' => 'could not find entrypoint ruleset in the http_request_cache_settings phase']]], 404)
+            : Http::response(['success' => true, 'result' => []]));
+
+        (new Cloudflare('t'))->cacheHtml('z', 'galaxy.com.br');
+
+        $put = collect(Http::recorded())->first(fn ($pair) => $pair[0]->method() === 'PUT')[0];
+        $this->assertCount(1, $put->data()['rules']);
+    }
 }

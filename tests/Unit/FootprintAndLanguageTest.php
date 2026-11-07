@@ -2,8 +2,10 @@
 
 namespace Tests\Unit;
 
+use App\Models\Domain;
 use App\Models\Site;
 use App\Services\Content\LanguageGuard;
+use App\Services\Content\ReferenceScrubber;
 use App\Services\Render\CssShaper;
 use App\Services\Render\MarkupScrambler;
 use App\Services\Render\ScriptShaper;
@@ -92,5 +94,32 @@ class FootprintAndLanguageTest extends TestCase
         $tag = $s->html('<section class="hero--centered"></section>');
         preg_match('/class="([^"]+)"/', $tag, $alias);
         $this->assertStringContainsString('.'.$alias[1], $bem);
+    }
+
+    public function test_reference_brand_and_addresses_are_replaced_by_the_sites_own(): void
+    {
+        $site = new Site(['name' => 'Lucky Star', 'product_name' => 'Lucky Star', 'reference_url' => 'https://www.w9bet.com/vi/']);
+        $site->setRelation('domain', new Domain(['name' => 'luckystar.sbs']));
+        $s = new ReferenceScrubber($site, ['Slither.io', 'PG Soft']);
+
+        $this->assertSame('Truy cập luckystar.sbs để chơi Lucky Star.', $s->text('Truy cập W9bet.com để chơi W9bet.'));
+        $this->assertSame('Tra cứu tại luckystar.sbs', $s->text('Tra cứu tại https://vipwin-tracuutenmien.com/check'));
+        $this->assertSame('Lucky Star', $s->text('Lucky Star'));
+        $this->assertSame('Email: hoặc help@luckystar.sbs', $s->text('Email: cskh@w9bet.com hoặc help@luckystar.sbs'), "the reference's contact address goes");
+        // Own names, platforms, e-mail addresses, numbers and file names stay.
+        foreach (['Chơi Slither.io và game của pgsoft.com', 'Theo dõi trên t.me/luckystar hoặc facebook.com', 'Tỷ lệ 1.5x, ảnh banner.png', 'Ghé luckystar.sbs/khuyen-mai'] as $keep) {
+            $this->assertSame($keep, $s->text($keep));
+        }
+        $this->assertSame('<p>Xem trang chính và <a href="https://facebook.com/x">FB</a></p>', $s->links('<p>Xem <a href="https://w9bet.com/home" rel="nofollow">trang chính</a> và <a href="https://facebook.com/x">FB</a></p>'));
+
+        // A plain-word reference label is only replaced as an address, never as a word.
+        $plain = new Site(['name' => 'Lucky Star', 'reference_url' => 'https://jogos.com.br/']);
+        $plain->setRelation('domain', new Domain(['name' => 'luckystar.com.br']));
+        $this->assertSame('Os melhores jogos em luckystar.com.br', (new ReferenceScrubber($plain))->text('Os melhores jogos em jogos.com.br'));
+
+        // A reference that shares the site's own name is left alone.
+        $same = new Site(['name' => 'W9bet', 'reference_url' => 'https://w9bet.com/']);
+        $same->setRelation('domain', new Domain(['name' => 'w9bet.sbs']));
+        $this->assertSame('W9bet là thương hiệu', (new ReferenceScrubber($same))->text('W9bet là thương hiệu'));
     }
 }

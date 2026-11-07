@@ -5,6 +5,7 @@ namespace App\Services\Render;
 use App\Models\Site;
 use App\Services\Content\LanguageFixer;
 use App\Services\Content\LanguageGuard;
+use App\Services\Content\ReferenceScrubber;
 
 /**
  * The last check before a page is written: every text a visitor or a search
@@ -17,17 +18,22 @@ class OutputLanguageFilter
 {
     protected LanguageGuard $guard;
 
+    protected ReferenceScrubber $scrubber;
+
     /** @var array<int, string> pages whose text had to be fixed, for the task log */
     public array $fixed = [];
 
     public function __construct(protected Site $site, protected ?LanguageFixer $fixer = null)
     {
-        $this->guard = LanguageFixer::guard($site);
+        $names = LanguageFixer::names($site);
+        $this->guard = new LanguageGuard($site->language(), $names);
+        $this->scrubber = new ReferenceScrubber($site, $names);
         $this->fixer ??= app(LanguageFixer::class);
     }
 
     public function apply(string $html, string $path = ''): string
     {
+        $html = $this->scrub($html);
         $segments = $this->segments($html);
         $dirty = array_filter($segments, fn ($s) => ! $this->guard->clean($s['text']));
         if ($dirty === []) {
@@ -50,6 +56,27 @@ class OutputLanguageFilter
         $this->fixed[] = $path === '' ? '/' : '/'.trim($path, '/').'/';
 
         return $html;
+    }
+
+    /** The reference site's brand and addresses are replaced by the site's own, its links unlinked. */
+    protected function scrub(string $html): string
+    {
+        $html = $this->scrubber->links($html);
+        $changed = [];
+        $replace = [];
+        foreach ($this->segments($html) as $key => $segment) {
+            $new = $this->scrubber->text($segment['text']);
+            if ($new === $segment['text']) {
+                continue;
+            }
+            $changed[$key] = $segment;
+            $new = $segment['kind'] === 'json'
+                ? substr((string) json_encode($new, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG), 1, -1)
+                : htmlspecialchars($new, ENT_QUOTES, 'UTF-8', false);
+            $replace[$segment['raw']] = $segment['kind'] === 'text' ? $segment['lead'].$new.$segment['trail'] : $new;
+        }
+
+        return $changed === [] ? $html : $this->replaceAll($html, $changed, $replace);
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Enums\ArticleStatus;
 use App\Models\Article;
 use App\Models\GoneUrl;
 use App\Models\Site;
+use App\Services\Integrations\Cloudflare;
 use App\Services\Sites\UrlScheme;
 use App\Support\Settings;
 use Illuminate\Support\Facades\File;
@@ -119,6 +120,13 @@ class StaticSiteBuilder
         if ($targetDir === null) {
             $site->newQuery()->whereKey($site->id)->update(['built_at' => now()]);
             GoneUrl::where('host', $site->domain->name)->whereNull('path')->delete();
+            // Pages are cached at Cloudflare's edge: a whole new build replaces every copy there.
+            if ($site->domain?->cf_zone_id && Settings::get('cf_cache_html', true)) {
+                $cf = new Cloudflare;
+                if ($cf->configured()) {
+                    rescue(fn () => $cf->purgeEverything($site->domain->cf_zone_id), null, false);
+                }
+            }
         }
 
         return $written;

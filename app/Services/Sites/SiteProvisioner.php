@@ -10,6 +10,7 @@ use App\Services\Integrations\IndexNow;
 use App\Services\Integrations\SearchConsole;
 use App\Support\Settings;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -87,6 +88,14 @@ class SiteProvisioner
         $this->cf->setting($zoneId, 'always_use_https', 'on');
         $this->cf->setting($zoneId, 'min_tls_version', '1.2');
         $log = ["Cloudflare: zone {$zoneId}, A {$ip} (proxied), SSL Full (strict)"];
+        if (Settings::get('cf_cache_html', true)) {
+            try {
+                $this->cf->cacheHtml($zoneId, $domain->name);
+                $log[] = 'Cloudflare: 页面在边缘节点缓存（缓存规则）';
+            } catch (Throwable $e) {
+                $log[] = 'Cloudflare 缓存规则未设置（API 令牌需要“区域 → 缓存规则 → 编辑”权限）：'.Str::limit($e->getMessage(), 300);
+            }
+        }
 
         // Origin CA only issues certificates for active zones: a zone waiting for its
         // name servers gets DNS and SSL settings now, the certificate once it turns
@@ -95,7 +104,7 @@ class SiteProvisioner
         if ($status === 'pending' || $status === 'initializing') {
             try {
                 $status = $this->cf->zone($zoneId)['status'];
-            } catch (\Throwable) {
+            } catch (Throwable) {
             }
         }
         $certFile = rtrim(config('platform.certs_path'), '/')."/{$domain->name}.pem";

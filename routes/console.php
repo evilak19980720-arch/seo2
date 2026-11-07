@@ -18,6 +18,7 @@ use App\Services\Content\ArticlePipeline;
 use App\Services\Content\PublishScheduler;
 use App\Services\Domains\DomainSync;
 use App\Services\Integrations\Analytics;
+use App\Services\Integrations\Cloudflare;
 use App\Services\Integrations\GoogleAuth;
 use App\Services\Render\StaticSiteBuilder;
 use App\Services\Sites\GameLibrary;
@@ -51,6 +52,26 @@ Artisan::command('content:publish', function (PublishScheduler $scheduler) use (
         }
     }
 })->purpose('Publish queued articles within each site\'s weekly cap');
+
+Artisan::command('cloudflare:cache-html', function () {
+    $cf = new Cloudflare;
+    if (! $cf->configured()) {
+        $this->error('Cloudflare API token is not configured');
+
+        return 1;
+    }
+    $done = 0;
+    foreach (Domain::whereNotNull('cf_zone_id')->whereHas('site')->get() as $domain) {
+        try {
+            $cf->cacheHtml($domain->cf_zone_id, $domain->name);
+            $this->line("cache rule set: {$domain->name}");
+            $done++;
+        } catch (Throwable $e) {
+            $this->warn("{$domain->name}: ".$e->getMessage());
+        }
+    }
+    $this->info("{$done} domain(s) now cache their pages at the Cloudflare edge");
+})->purpose('Add the page cache rule to every bound Cloudflare zone (new domains get it when they are set up)');
 
 Artisan::command('pages:release', function (PublishScheduler $scheduler) use ($liveSites) {
     foreach ($liveSites() as $site) {
